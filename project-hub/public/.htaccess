@@ -9,10 +9,4 @@ DirectoryIndex index.php
     RewriteRule ^ index.php [L]
 </IfModule>
 
-# Only these static types are ever served from public/.
-<FilesMatch "\.(php)$">
-    Require all granted
-</FilesMatch>
-<IfModule mod_headers.c>
-    Header always set X-Content-Type-Options "nosniff"
-</IfModule>
+# Security headers (CSP, nosniff, frame, cache) are sent by PHP on every page; nothing to add here.

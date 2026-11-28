@@ -5,6 +5,15 @@ function e(?string $s): string { return htmlspecialchars((string) $s, ENT_QUOTES
 
 function url(string $path = '/'): string { return config()['app']['base_path'] . '/' . ltrim($path, '/'); }
 
+/** The request's path WITHOUT the install folder (APP_BASE_PATH), e.g. "/my" even when served from /project-hub/my. */
+function request_path(): string
+{
+    $path = parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/';
+    $base = config()['app']['base_path'];
+    if ($base !== '' && str_starts_with($path, $base)) $path = substr($path, strlen($base)) ?: '/';
+    return '/' . trim(rawurldecode($path), '/');
+}
+
 function redirect(string $path): never
 {
     header('Location: ' . (str_starts_with($path, 'http') ? $path : url($path)), true, 303);

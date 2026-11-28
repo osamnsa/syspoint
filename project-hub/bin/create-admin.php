@@ -17,10 +17,19 @@ if (!filter_var($email, FILTER_VALIDATE_EMAIL) || trim((string) $name) === '') {
     exit(1);
 }
 
-$tty = function_exists('posix_isatty') && posix_isatty(STDIN);
-if ($tty) { echo 'Password (hidden): '; system('stty -echo'); }
-$pw = rtrim((string) fgets(STDIN), "\r\n");
-if ($tty) { system('stty echo'); echo "\n"; }
+// Ask for the password (twice). On Mac/Linux the typing is hidden; Windows cannot hide it here, so it says so.
+$windows = stripos(PHP_OS, 'WIN') === 0;
+$tty = !$windows && function_exists('posix_isatty') && posix_isatty(STDIN);
+$ask = static function (string $label) use ($windows, $tty): string {
+    echo $label . ($windows ? ' (it will be visible as you type): ' : ': ');
+    if ($tty) system('stty -echo');
+    $v = rtrim((string) fgets(STDIN), "\r\n");
+    if ($tty) { system('stty echo'); echo "\n"; }
+    return $v;
+};
+$pw = $ask('Password');
+if ($pw !== $ask('Type it again')) { fwrite(STDERR, "The two passwords do not match.\n"); exit(1); }
+if ($windows) echo "Tip: type  cls  now to clear the screen.\n";
 if ($err = password_problem($pw, $email)) { fwrite(STDERR, "$err\n"); exit(1); }
 
 $st = db()->prepare("INSERT INTO users (email, name, password_hash, role) VALUES (?,?,?,'super_admin')

@@ -36,7 +36,7 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   ok((await anon.request.get(BASE + '/topic/1/file')).url().includes('/login'), 'opening a stored file requires login');
   const csrf = await anon.request.post(BASE + '/login', { form: { email: 'a@b.c', password: 'x' } });
   ok(csrf.status() === 400, 'POST without CSRF token rejected');
-  ok((await anon.request.get(BASE + '/app/config.php')).status() === 404, 'app code not served');
+  ok([403, 404].includes((await anon.request.get(BASE + '/app/config.php')).status()), 'app code not served');
 
   // ---- student A registers ----
   const a = await newCtx();
@@ -286,6 +286,9 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   // ---- logout confirmation ----
   await a.click('nav .linklike'); await swal(a); await a.waitForSelector('.swal2-toast');
   ok((await a.goto(BASE + '/my')).url().includes('/login'), 'logged out');
+  await a.fill('[name=email]', 'ada@unn.test'); await a.fill('[name=password]', 'Correct-horse-42'); await a.click('button.btn');
+  await a.waitForLoadState('networkidle');
+  ok(a.url() === BASE + '/my', 'after logging in you land back on the page you asked for (also when installed in a sub-folder)');
 
   // ---- mobile layout ----
   const m = await browser.newContext({ viewport: { width: 390, height: 800 } }); const mp = await m.newPage();

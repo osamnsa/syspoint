@@ -73,6 +73,12 @@ topic was. "Use this idea" pre-fills the registration form. Capped at 10 request
 
 Reviewers and admins **must** enable two-factor authentication before they can use their role.
 
+## Installing on XAMPP (Windows)
+See **docs/Project-Hub-XAMPP-Install-Guide.pdf** for a step-by-step guide written for non-technical users. After any install, run
+`php bin/check-requirements.php`: it checks PHP version and extensions, upload limits, the `.env` file, the database and tables, the
+upload folder and whether an admin exists, and says how to fix each problem. For a full description of the system see
+**docs/Project-Hub-How-It-Works.pdf**.
+
 ## Setup
     cp .env.example .env            # set APP_KEY (32+ random chars) and DB_*
     mysql -e "CREATE DATABASE projecthub CHARACTER SET utf8mb4" && mysql projecthub < database/schema.sql
@@ -105,7 +111,7 @@ departments, and promote reviewers under **Users**.
     SECRET=$(php tests/e2e/seed.php)
     php -S 127.0.0.1:18780 tests/mock_anthropic.php &                         # stand-in for the Claude API
     ANTHROPIC_API_KEY=test-key ANTHROPIC_BASE_URL=http://127.0.0.1:18780 php -S 127.0.0.1:8099 -t public bin/dev-router.php &
-    SECRET=$SECRET node tests/e2e/e2e.cjs                                    # 74 UI/security checks
+    SECRET=$SECRET node tests/e2e/e2e.cjs                                    # 75 UI/security checks
 
 ## Not built yet (worth doing before going wide)
 The AI checks are tested against a mock of the Messages API, not yet against the live API with a real key.

@@ -54,7 +54,7 @@ function require_login(bool $allowUnenrolled = false): array
     $u = current_user();
     if (!$u) {
         flash('info', 'Please log in to continue.');
-        redirect('/login?next=' . rawurlencode(strtok($_SERVER['REQUEST_URI'] ?? '/', '?')));
+        redirect('/login?next=' . rawurlencode(request_path()));
     }
     // Reviewers and admins hold power over the archive: they must have 2FA on.
     if (!$allowUnenrolled && is_staff($u) && !$u['totp_enabled']) {

@@ -4,10 +4,7 @@ declare(strict_types=1);
 require __DIR__ . '/../app/bootstrap.php';
 require __DIR__ . '/../app/controllers.php';
 
-$path = parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/';
-$base = config()['app']['base_path'];
-if ($base !== '' && str_starts_with($path, $base)) $path = substr($path, strlen($base)) ?: '/';
-$path = '/' . trim(rawurldecode($path), '/');
+$path = request_path();
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
 // [method, regex, handler]
