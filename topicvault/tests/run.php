@@ -1,0 +1,118 @@
+<?php
+/** php tests/run.php — needs a MySQL/MariaDB test database (see README). Wipes that database's tables. */
+declare(strict_types=1);
+
+foreach (['DB_NAME' => getenv('DB_NAME') ?: 'topicvault_test', 'APP_KEY' => getenv('APP_KEY') ?: str_repeat('k', 48), 'STORAGE_DIR' => sys_get_temp_dir() . '/tv-test-storage'] as $k => $v) putenv("$k=$v");
+if (!str_contains((string) getenv('DB_NAME'), 'test')) exit("Refusing to run: DB_NAME must contain 'test'.\n");
+
+require __DIR__ . '/../app/bootstrap.php';
+require __DIR__ . '/../app/controllers.php';
+
+$pass = $fail = 0;
+function ok(bool $cond, string $name): void { global $pass, $fail; $cond ? $pass++ : $fail++; echo ($cond ? "  ok   " : "  FAIL ") . $name . "\n"; }
+function same(mixed $a, mixed $b, string $name): void { ok($a === $b, $name . ($a === $b ? '' : ' (got ' . json_encode($a) . ', want ' . json_encode($b) . ')')); }
+
+db()->exec('SET FOREIGN_KEY_CHECKS = 0');
+foreach (['throttle', 'audit_log', 'topics', 'users', 'departments', 'faculties', 'institutions'] as $t) db()->exec("TRUNCATE TABLE $t");
+db()->exec('SET FOREIGN_KEY_CHECKS = 1');
+$_SESSION = [];
+
+echo "similarity\n";
+$C = [
+    ['id' => 1, 'title' => 'Design and Implementation of an Online Student Attendance System', 'abstract' => 'A web portal to record lecture attendance.', 'keywords' => 'attendance, web'],
+    ['id' => 2, 'title' => 'Effect of Cement Replacement with Rice Husk Ash on Concrete Strength', 'abstract' => '', 'keywords' => 'concrete'],
+    ['id' => 3, 'title' => 'Hospital Patient Records Management Software', 'abstract' => '', 'keywords' => ''],
+];
+$top = fn(string $t) => sim_rank(['title' => $t, 'abstract' => '', 'keywords' => ''], $C)[0] ?? null;
+$r = $top('Design and Implementation of Online Student Attendance Systems');
+ok($r && $r['id'] === 1 && $r['band'] === 'high', 'same words => high');
+$withLevel = sim_rank(['title' => 'Design and Implementation of Online Student Attendance Systems', 'abstract' => '', 'keywords' => ''], [$C[0] + ['level' => 'BSc']])[0];
+same([$withLevel['band'], $withLevel['level']], ['high', 'BSc'], 'regression: academic level column does not shadow similarity band');
+$r = $top('Development of a Web-Based Pupil Attendance Register Application');
+ok($r && $r['id'] === 1 && $r['meaning'] > $r['wording'] && in_array($r['band'], ['high', 'possible'], true), 'same meaning, different words => flagged, meaning > wording');
+ok($top('Solar Powered Irrigation Pump Controller') === null, 'unrelated => nothing');
+$r = $top('Hospital Patient Record Managment Software');
+ok($r && $r['id'] === 3, 'typo still matches');
+same(sim_fingerprint('Online Student Attendance Systems'), sim_fingerprint('Attendance system: student online'), 'fingerprint ignores order/plural');
+ok(preg_match('/^[a-z0-9* ]*$/', sim_fulltext_query('x"; DROP -(+ ~ <> @@ "attendance*')) === 1, 'fulltext query has no operators');
+
+echo "totp / crypto / passwords\n";
+same(totp_code('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', intdiv(59, 30)), '287082', 'RFC 6238 test vector');
+same(totp_verify('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', '287082', null, 59), 1, 'verify accepts current code');
+same(totp_verify('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', '287082', 1, 59), null, 'replay of used step refused');
+same(totp_verify('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', '000000', null, 59), null, 'wrong code refused');
+same(decrypt_str(encrypt_str('s3cret')), 's3cret', 'encrypt round-trip');
+ok(decrypt_str('AAAA' . encrypt_str('x')) === null, 'tampered ciphertext rejected');
+ok(password_problem('short1') !== null && password_problem('password123') !== null && password_problem('correct-horse-9') === null, 'password policy');
+
+echo "hierarchy, roles, scoping\n";
+$pdo = db();
+$pdo->exec("INSERT INTO institutions (id,name,email_domain) VALUES (1,'Uni A','a.edu'),(2,'Uni B',NULL)");
+$pdo->exec("INSERT INTO faculties (id,institution_id,name) VALUES (1,1,'Eng'),(2,2,'Sci')");
+$pdo->exec("INSERT INTO departments (id,faculty_id,name) VALUES (1,1,'CS'),(2,1,'Civil'),(3,2,'Physics')");
+$mk = fn(string $email, string $role, ?int $inst, ?int $dept) => (function () use ($pdo, $email, $role, $inst, $dept) {
+    $pdo->prepare('INSERT INTO users (email,name,password_hash,role,institution_id,department_id) VALUES (?,?,?,?,?,?)')->execute([$email, $email, hash_password('x'), $role, $inst, $dept]);
+    return $pdo->query('SELECT * FROM users WHERE id = ' . $pdo->lastInsertId())->fetch();
+})();
+$stu = $mk('stu@a.edu', 'student', 1, 1); $stu2 = $mk('stu2@a.edu', 'student', 1, 1);
+$rev = $mk('rev@a.edu', 'reviewer', 1, 1); $revB = $mk('revb@a.edu', 'reviewer', 1, 2);
+$adm = $mk('adm@a.edu', 'inst_admin', 1, null); $sup = $mk('sup@x.edu', 'super_admin', null, null);
+$stuB = $mk('stu@b.edu', 'student', 2, 3);
+
+$form = fn(string $title, int $dept = 1) => ['department_id' => $dept, 'title' => $title, 'abstract' => 'A system for recording attendance of students in lectures using a web portal.',
+    'keywords' => 'attendance', 'author' => 'X', 'supervisor' => '', 'year' => 2025, 'level' => 'BSc', 'work_status' => 'ongoing', 'similarity_note' => ''];
+$id1 = topic_create($form('Online Student Attendance System'), (int) $stu['id'], null);
+$chk = topic_check($form('Web based pupil attendance register'), 1);
+same($chk['approved'], [], 'pending topics are NOT shown to other students');
+same($chk['pending_conflict'], true, '...but a pending conflict is flagged');
+$chk = topic_check($form('Online Student Attendance System'), 1);
+ok($chk['exact'] !== null, 'exact duplicate title detected');
+
+$t = topic_get($id1);
+ok(can_review($rev, $t) && can_review($adm, $t) && can_review($sup, $t), 'reviewer/admin/super may review');
+ok(!can_review($revB, $t) && !can_review($stu, $t) && !can_review($mk('adm@b.edu', 'inst_admin', 2, null), $t), 'other dept reviewer, student, other institution admin may not');
+topic_decide($id1, 'approve', '', $rev);
+same(topic_get($id1)['review_status'], 'approved', 'approved');
+topic_decide($id1, 'reject', 'late', $rev);
+same(topic_get($id1)['review_status'], 'approved', 'a decision cannot be flipped once made');
+$chk = topic_check($form('Web based pupil attendance register'), 1);
+ok(count($chk['approved']) === 1 && $chk['approved'][0]['id'] === $id1, 'approved topic now found by meaning');
+ok(count(topic_check($form('Web based pupil attendance register', 3), 3, 'institution')['approved']) === 0, 'other institution not searched at institution scope');
+ok(count(topic_check($form('Web based pupil attendance register', 3), 3, 'all')['approved']) === 1, '...but found at "all" scope');
+ok(!isset(match_public($chk['approved'][0])['submitted_by']) && !isset(match_public($chk['approved'][0])['similarity_note']), 'public match data has no internals');
+
+same(user_update($rev, (int) $stu['id'], 'student', null, true), 'You cannot manage users.', 'reviewer cannot manage users');
+same(user_update($adm, (int) $stu['id'], 'inst_admin', null, true), 'You cannot grant that role.', 'inst admin cannot create inst admins');
+same(user_update($adm, (int) $stuB['id'], 'reviewer', 3, true) !== null, true, 'inst admin cannot touch other institution');
+same(user_update($adm, (int) $stu2['id'], 'reviewer', 3, true), 'Choose a department in your institution.', 'inst admin cannot assign foreign department');
+same(user_update($adm, (int) $stu2['id'], 'reviewer', 2, true), null, 'inst admin promotes reviewer in own institution');
+same(user_update($adm, (int) $sup['id'], 'student', null, false), 'Only a platform admin can change a platform admin.', 'cannot demote super admin');
+same(user_update($sup, (int) $sup['id'], 'student', null, true), 'You cannot change your own role or status.', 'no self change');
+same(user_update($sup, (int) $stuB['id'], 'inst_admin', null, true), null, 'super admin grants inst admin');
+
+echo "files\n";
+$tmp = sys_get_temp_dir() . '/tv-up'; @mkdir($tmp);
+$mkfile = function (string $name, string $bytes) use ($tmp): array { $p = "$tmp/" . bin2hex(random_bytes(4)); file_put_contents($p, $bytes); return ['name' => $name, 'tmp_name' => $p, 'error' => 0, 'size' => strlen($bytes)]; };
+$pdf = "%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n" . str_repeat(' ', 100);
+same(file_validate($mkfile('thesis.pdf', $pdf))[0], 'pdf', 'real PDF accepted');
+ok(file_validate($mkfile('thesis.pdf', "MZ\x90\x00" . str_repeat('A', 200)))[1] !== null, 'EXE renamed .pdf rejected');
+ok(file_validate($mkfile('x.php', '<?php echo 1; ?>' . str_repeat(' ', 100)))[1] !== null, '.php rejected');
+ok(file_validate($mkfile('x.pdf.exe', $pdf))[1] !== null, 'double extension .exe rejected');
+$z = new ZipArchive(); $zp = "$tmp/t.docx"; $z->open($zp, ZipArchive::CREATE); $z->addFromString('word/document.xml', '<w:document/>'); $z->addFromString('[Content_Types].xml', '<Types/>'); $z->close();
+$dx = ['name' => 'a.docx', 'tmp_name' => $zp, 'error' => 0, 'size' => filesize($zp)];
+same(file_validate($dx)[0], 'docx', 'real DOCX accepted');
+$z = new ZipArchive(); $zp2 = "$tmp/evil.docx"; $z->open($zp2, ZipArchive::CREATE); $z->addFromString('shell.php', '<?php system($_GET[1]);'); $z->close();
+ok(file_validate(['name' => 'a.docx', 'tmp_name' => $zp2, 'error' => 0, 'size' => filesize($zp2)])[1] !== null, 'zip without word/document.xml rejected');
+$meta = file_store($mkfile('../../My Thesis!.pdf', $pdf), 'pdf');
+ok(preg_match('/^[a-f0-9]{32}$/', $meta['key']) === 1 && is_file(storage_path($meta['key'])) && $meta['name'] === 'My Thesis.pdf', 'stored under random key, filename sanitised (' . $meta['name'] . ')');
+file_attach($id1, $meta);
+$t = topic_get($id1);
+ok(file_duplicate_of($meta['sha'], 999) !== null && file_duplicate_of($meta['sha'], $id1) === null, 'identical file detected on another topic');
+ok(!can_download($stuB, $t) && !can_download($stu2, $t) && can_download($stu, $t) && can_download($rev, $t), 'pending file: only owner/reviewers');
+file_decide($id1, 'approve', '', $rev);
+$t = topic_get($id1);
+ok(can_download($stu2, $t) && !can_download($stuB, $t) && can_download($sup, $t), 'approved file: same institution + super admin, not other institution');
+same($t['work_status'], 'completed', 'file approval marks work completed');
+
+echo "\n$pass passed, $fail failed\n";
+exit($fail ? 1 : 0);

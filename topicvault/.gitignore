@@ -1,5 +1,4 @@
-*.db
-uploads/*
-!uploads/.gitkeep
-__pycache__/
-.venv/
+.env
+storage/uploads/*
+!storage/uploads/.gitkeep
+*.log

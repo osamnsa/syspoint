@@ -1,9 +1,0 @@
-{% extends "base.html" %}{% block body %}<h1>Institutions, faculties &amp; departments</h1>
-<div class="grid">
-<form method="post" class="card"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="institution"><h2>Add institution</h2>
-<input name="name" placeholder="Name" required><input name="short_name" placeholder="Short name"><p><button class="primary">Add</button></p></form>
-<form method="post" class="card"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="faculty"><h2>Add faculty / school / college</h2>
-<select name="parent_id" required>{% for i in tree %}<option value="{{ i.id }}">{{ i.name }}</option>{% endfor %}</select><input name="name" placeholder="Name" required><p><button class="primary">Add</button></p></form>
-<form method="post" class="card"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="department"><h2>Add department</h2>
-<select name="parent_id" required>{% for i in tree %}{% for f in i.faculties.values() %}<option value="{{ f.id }}">{{ i.name }} › {{ f.name }}</option>{% endfor %}{% endfor %}</select><input name="name" placeholder="Name" required><p><button class="primary">Add</button></p></form></div>
-{% for i in tree %}<div class="card"><strong>{{ i.name }}</strong>{% for f in i.faculties.values() %}<div style="margin-left:14px">{{ f.name }}<div class="muted" style="margin-left:14px">{{ f.departments|map(attribute='name')|join(' · ') }}</div></div>{% endfor %}</div>{% endfor %}{% endblock %}
