@@ -12,7 +12,8 @@
 <section class="card"><h2>Similar topics (archive + queue, all institutions)</h2>
 <?php foreach ($similar as $s): ?>
   <div class="sim"><a href="<?= e(url('/topic/' . $s['id'])) ?>" target="_blank" rel="noopener"><?= e($s['title']) ?></a> <?= badge($s['band']) ?> <?= $s['review_status'] === 'pending' ? badge('pending') : '' ?>
-    <div class="muted small">Same words <?= (int) round($s['wording'] * 100) ?>% · same meaning <?= (int) round($s['meaning'] * 100) ?>% · <?= e($s['author']) ?> · <?= e($s['dname']) ?>, <?= e($s['iname']) ?></div></div>
+    <div class="muted small">Same words <?= (int) round($s['wording'] * 100) ?>% · same meaning <?= (int) round($s['meaning'] * 100) ?>% · <?= e($s['author']) ?> · <?= e($s['dname']) ?>, <?= e($s['iname']) ?></div>
+    <?php if (!empty($s['ai_reason'])): ?><div class="small ai">🤖 <?= e($s['ai_reason']) ?></div><?php endif; ?></div>
 <?php endforeach; ?><?php if (!$similar): ?><p class="muted">No similar topics found. ✓</p><?php endif; ?></section>
 
 <?php if ($self): ?><div class="notice err">This is your own submission. Another reviewer must decide it.</div>

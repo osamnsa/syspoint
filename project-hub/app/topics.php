@@ -37,14 +37,14 @@ function scope_sql(array $ctx, string $scope): array
  * plus the department's latest rows so typos still get compared.
  * $statuses: which review statuses to include (students only ever see 'approved').
  */
-function topic_candidates(string $text, array $ctx, string $scope, array $statuses, ?int $excludeId = null): array
+function topic_candidates(string $text, array $ctx, string $scope, array $statuses, ?int $excludeId = null, array $extraTerms = []): array
 {
     [$sw, $sp] = scope_sql($ctx, $scope);
     $in = implode(',', array_fill(0, count($statuses), '?'));
     $ex = $excludeId ? ' AND t.id <> ' . (int) $excludeId : '';
     $rows = [];
 
-    $ft = sim_fulltext_query($text);
+    $ft = sim_fulltext_query($text, $extraTerms);
     if ($ft !== '') {
         $st = db()->prepare(TOPIC_SELECT . " WHERE MATCH(t.title, t.keywords, t.abstract) AGAINST (? IN BOOLEAN MODE)
             AND t.review_status IN ($in) $sw $ex ORDER BY MATCH(t.title, t.keywords, t.abstract) AGAINST (? IN BOOLEAN MODE) DESC LIMIT 200");
@@ -60,7 +60,7 @@ function topic_candidates(string $text, array $ctx, string $scope, array $status
 /** What a student is allowed to see about a match (no pending work of other people). */
 function match_public(array $m): array
 {
-    return array_intersect_key($m, array_flip(['id', 'title', 'author', 'year', 'level', 'dname', 'fname', 'iname', 'wording', 'meaning', 'score', 'band', 'work_status']));
+    return array_intersect_key($m, array_flip(['id', 'title', 'author', 'year', 'level', 'dname', 'fname', 'iname', 'wording', 'meaning', 'score', 'band', 'work_status', 'ai_verdict', 'ai_reason']));
 }
 
 /**
@@ -68,20 +68,28 @@ function match_public(array $m): array
  * 'approved' = matches in the archive (shown to the student);
  * 'pending_conflict' = a similar topic is waiting for review (existence only, never details).
  */
-function topic_check(array $q, int $deptId, string $scope = 'institution'): array
+function topic_check(array $q, int $deptId, string $scope = 'institution', bool $deep = false): array
 {
     $ctx = dept_context($deptId);
-    if (!$ctx) return ['approved' => [], 'pending_conflict' => false, 'exact' => null];
+    if (!$ctx) return ['approved' => [], 'pending_conflict' => false, 'exact' => null, 'ai' => false];
     $text = sim_doc($q);
 
-    $approved = sim_rank($q, topic_candidates($text, $ctx, $scope, ['approved']));
+    // Fast local pass always runs. With $deep, the LLM widens retrieval (paraphrase vocabulary) and judges the closest few.
+    $extra = ($deep && llm_enabled()) ? (llm_expand($q) ?? []) : [];
+    $ranked = sim_rank($q, topic_candidates($text, $ctx, $scope, ['approved'], null, $extra), 12, $extra ? 0.03 : 0.2);
+    $ai = false;
+    if ($deep && llm_enabled() && $ranked && ($verdicts = llm_judge($q, $ranked))) {
+        $ranked = llm_apply($ranked, $verdicts);
+        $ai = true;
+    }
+    $approved = array_slice(array_values(array_filter($ranked, static fn($m) => $m['score'] >= 0.2)), 0, 8);
     $exact = null;
     $st = db()->prepare("SELECT t.id, t.title FROM topics t WHERE t.fingerprint = ? AND t.department_id = ? AND t.review_status IN ('approved','pending') LIMIT 1");
     $st->execute([sim_fingerprint((string) $q['title']), $deptId]);
     if ($row = $st->fetch()) $exact = $row;
 
     $pending = sim_rank($q, array_filter(topic_candidates($text, $ctx, 'institution', ['pending']), static fn($r) => $r['review_status'] === 'pending'), 1, SIM_HIGH);
-    return ['approved' => $approved, 'pending_conflict' => (bool) $pending, 'exact' => $exact];
+    return ['approved' => $approved, 'pending_conflict' => (bool) $pending, 'exact' => $exact, 'ai' => $ai];
 }
 
 function topic_create(array $d, int $userId, ?array $top): int

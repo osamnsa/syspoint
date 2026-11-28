@@ -1,4 +1,4 @@
--- TopicVault schema. MySQL 8 / MariaDB 10.5+, InnoDB, utf8mb4.
+-- Project Hub schema. MySQL 8 / MariaDB 10.5+, InnoDB, utf8mb4.
 SET NAMES utf8mb4;
 
 CREATE TABLE IF NOT EXISTS institutions (
@@ -101,4 +101,12 @@ CREATE TABLE IF NOT EXISTS throttle (
   bucket VARCHAR(120) NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY k_bucket (bucket, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Cache of LLM answers (keyed by a hash of model + request) so the same comparison is never paid for twice.
+CREATE TABLE IF NOT EXISTS llm_cache (
+  cache_key CHAR(64) NOT NULL PRIMARY KEY,
+  response MEDIUMTEXT NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY k_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

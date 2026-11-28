@@ -53,7 +53,12 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   await a.click('button.btn');
   await a.waitForSelector('.swal2-toast');
   ok(a.url() === BASE + '/', 'registered and logged in (toast shown)');
-  await a.screenshot({ path: OUT + '/1-home.png' });
+  ok((await a.textContent('main')).includes('Check my idea') && (await a.textContent('main')).includes('Get started'), 'student dashboard: idea box + get-started');
+  await a.fill('#idea', 'Online pupil attendance register'); await a.click('form.idea .btn');
+  await a.waitForURL('**/submit?title=*');
+  ok((await a.inputValue('#title')) === 'Online pupil attendance register', 'dashboard idea box prefills the submit form');
+  await a.goto(BASE + '/');
+  await a.screenshot({ path: OUT + '/1-dashboard-student.png', fullPage: true });
 
   // ---- A submits a topic ----
   await a.goto(BASE + '/submit');
@@ -89,6 +94,8 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   ok(rv.url().includes('/login/2fa'), 'wrong 2FA code refused');
   await rv.fill('[name=code]', code()); await rv.click('button.btn');
   await rv.waitForURL(BASE + '/');
+  ok(/1\s*topic waiting for your review/.test((await rv.textContent('.tile.hot')).replace(/\s+/g, ' ')), 'reviewer dashboard shows queue count');
+  await rv.screenshot({ path: OUT + '/1b-dashboard-reviewer.png', fullPage: true });
   await rv.goto(BASE + '/review');
   ok((await rv.textContent('main')).includes('Online Student Attendance'), 'reviewer sees pending topic');
   await rv.click('a.title'); 
@@ -126,7 +133,7 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   await a.click('.uploader button'); await swal(a);
   await a.waitForSelector('.swal2-toast');
   ok((await a.textContent('main')).includes('Awaiting review'), 'upload pending review');
-  await a.setInputFiles('input[type=file]', '/home/user/syspoint/topicvault/app/config.php');
+  await a.setInputFiles('input[type=file]', '' + require('path').join(__dirname, '../../app/config.php') + '');
   await a.click('.uploader button'); await swal(a); await a.waitForSelector('.swal2-icon-error');
   ok(/Only PDF/.test(await a.textContent('.swal2-html-container')), '.php upload refused');
   await a.click('.swal2-confirm');
@@ -136,6 +143,14 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   const [dl] = await Promise.all([b.waitForEvent('download'), b.click('a:has-text("Download")')]);
   ok(dl.suggestedFilename() === 'work.pdf', 'colleague downloads approved work');
   await b.screenshot({ path: OUT + '/6-topic.png', fullPage: true });
+
+  // ---- institution admin dashboard ----
+  const ad = await newCtx();
+  await ad.goto(BASE + '/login'); await ad.fill('[name=email]', 'admin@unn.test'); await ad.fill('[name=password]', 'Admin-pass-1234'); await ad.click('button.btn');
+  await ad.waitForURL('**/login/2fa'); await ad.fill('[name=code]', code()); await ad.click('button.btn'); await ad.waitForURL(BASE + '/');
+  const adm = await ad.textContent('main');
+  ok(adm.includes('Departments') && adm.includes('Recent activity') && adm.includes('approved a topic'), 'admin dashboard: departments table + activity feed');
+  await ad.screenshot({ path: OUT + '/1c-dashboard-admin.png', fullPage: true });
 
   // ---- 2FA setup page, audit ----
   await a.goto(BASE + '/account/2fa'); await a.screenshot({ path: OUT + '/7-2fa.png' });

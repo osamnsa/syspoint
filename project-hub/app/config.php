@@ -21,7 +21,7 @@ function config(): array
 
     $cfg = [
         'app' => [
-            'name' => $get('APP_NAME', 'TopicVault'),
+            'name' => $get('APP_NAME', 'Project Hub'),
             'key' => $get('APP_KEY'),
             'base_path' => rtrim($get('APP_BASE_PATH'), '/'),
             'trust_proxy' => $get('TRUST_PROXY', '0') === '1',
@@ -31,8 +31,14 @@ function config(): array
             'storage' => $get('STORAGE_DIR', dirname(__DIR__) . '/storage/uploads'),
             'max_upload' => (int) $get('MAX_UPLOAD_MB', '25') * 1024 * 1024,
         ],
+        'llm' => [
+            'key' => $get('ANTHROPIC_API_KEY'),
+            'model' => $get('LLM_MODEL', 'claude-haiku-5-5'),
+            'base_url' => rtrim($get('ANTHROPIC_BASE_URL', 'https://api.anthropic.com'), '/'),
+            'timeout' => (int) $get('LLM_TIMEOUT', '15'),
+        ],
         'db' => [
-            'host' => $get('DB_HOST', '127.0.0.1'), 'name' => $get('DB_NAME', 'topicvault'),
+            'host' => $get('DB_HOST', '127.0.0.1'), 'name' => $get('DB_NAME', 'projecthub'),
             'user' => $get('DB_USER', 'root'), 'pass' => $get('DB_PASS'),
         ],
     ];

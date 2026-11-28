@@ -9,6 +9,7 @@
     <label>Compare against<select id="scope"><option value="department">My department</option><option value="faculty">My faculty</option><option value="institution" selected>My whole institution</option><option value="all">Every institution</option></select></label>
   </section>
   <section class="card" id="check" hidden aria-live="polite"></section>
+  <?php if (llm_enabled()): ?><p class="small muted"><button type="button" class="btn ghost small" id="deep">🤖 Check deeper with AI</button> Catches reworded repeats the quick check can miss. Sends your topic text (not your name) to Anthropic's Claude for analysis. It also runs when you submit.</p><?php endif; ?>
   <?php if ($needNote): ?><section class="card"><label>This is very close to an existing topic. How is yours different?
     <textarea name="similarity_note" rows="4" minlength="40" maxlength="1000" required><?= e($form['similarity_note'] ?? '') ?></textarea></label></section>
   <?php else: ?><input type="hidden" name="similarity_note" value="<?= e($form['similarity_note'] ?? '') ?>"><?php endif; ?>
@@ -21,4 +22,4 @@
   </div></section>
   <button class="btn" data-confirm="Submit this topic for review?" data-confirm-button="Submit">Submit for review</button>
 </form>
-<div id="check-config" data-url="<?= e(url('/api/check')) ?>" data-csrf="<?= e(csrf_token()) ?>" data-topic="<?= e(url('/topic/')) ?>" hidden></div>
+<div id="check-config" data-url="<?= e(url('/api/check')) ?>" data-csrf="<?= e(csrf_token()) ?>" data-topic="<?= e(url('/topic/')) ?>" data-ai="<?= llm_enabled() ? '1' : '' ?>" hidden></div>

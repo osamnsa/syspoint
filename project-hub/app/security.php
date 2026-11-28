@@ -49,7 +49,7 @@ function start_session(): void
     ini_set('session.use_only_cookies', '1');
     ini_set('session.use_trans_sid', '0');
     session_set_cookie_params(['lifetime' => 0, 'path' => '/', 'httponly' => true, 'samesite' => 'Strict', 'secure' => $https]);
-    session_name($https ? '__Host-tv_sid' : 'tv_sid');
+    session_name($https ? '__Host-ph_sid' : 'ph_sid');
     session_start();
 }
 
@@ -116,7 +116,7 @@ function password_problem(string $pw, string $email = ''): ?string
 }
 
 // ---------- encryption at rest (TOTP secrets) ----------
-function enc_key(): string { return hash('sha256', 'tv-enc|' . config()['app']['key'], true); }
+function enc_key(): string { return hash('sha256', 'ph-enc|' . config()['app']['key'], true); }
 
 function encrypt_str(string $plain): string
 {

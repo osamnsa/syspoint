@@ -1,4 +1,4 @@
-/* TopicVault front-end. Vanilla JS + SweetAlert2. No inline scripts (strict CSP). */
+/* Project Hub front-end. Vanilla JS + SweetAlert2. No inline scripts (strict CSP). */
 (() => {
   'use strict';
   const $ = (s, r = document) => r.querySelector(s);
@@ -93,10 +93,12 @@
         el('a', { href: cfg.dataset.topic + m.id, target: '_blank', rel: 'noopener' }, m.title),
         el('span', { class: 'badge b-' + m.band }, { high: 'Very close', possible: 'Possible match', low: 'Weak match' }[m.band]),
         el('div', { class: 'muted small' }, `${m.author}${m.year ? ' · ' + m.year : ''} · ${m.dname}, ${m.iname}`),
-        el('div', { class: 'small' }, bar('Same words', m.wording), ' ', bar('Same meaning', m.meaning)))));
+        el('div', { class: 'small' }, bar('Same words', m.wording), ' ', bar('Same meaning', m.meaning)),
+        m.ai_reason ? el('div', { class: 'small ai' }, '🤖 ' + m.ai_reason) : '')));
+      if (d.ai) box.prepend(el('p', { class: 'small muted' }, '🤖 AI-assisted check'));
       if (d.matches.some(m => m.band === 'high') && !warned && !auto) { warned = true; toast('warning', 'This looks very close to existing work.'); }
     };
-    const run = async (auto = false) => {
+    const run = async (auto = false, deep = false) => {
       const title = $('#title').value.trim();
       if (!dep.value || title.length < 6) { box.hidden = true; return; }
       ctl?.abort(); ctl = new AbortController();
@@ -104,11 +106,13 @@
         const r = await fetch(cfg.dataset.url, {
           method: 'POST', signal: ctl.signal, credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json', 'X-CSRF': cfg.dataset.csrf },
-          body: JSON.stringify({ department_id: dep.value, scope: $('#scope').value, title, abstract: $('#abstract').value, keywords: $('#keywords').value }),
+          body: JSON.stringify({ department_id: dep.value, scope: $('#scope').value, deep, title, abstract: $('#abstract').value, keywords: $('#keywords').value }),
         });
         if (r.status === 429) { box.hidden = false; box.replaceChildren(el('p', { class: 'muted' }, 'Too many checks. Wait a moment.')); return; }
         if (!r.ok) return;
-        box.hidden = false; render(await r.json(), auto);
+        const d = await r.json();
+        box.hidden = false; render(d, auto);
+        if (deep && d.ai_limited) toast('info', 'AI checks are limited per hour. Showing the quick check.');
       } catch (e) { if (e.name !== 'AbortError') box.hidden = true; }
     };
     const later = () => { clearTimeout(timer); timer = setTimeout(() => run(), 500); };
@@ -116,6 +120,11 @@
     $('#scope').addEventListener('change', () => run());
     dep.addEventListener('change', () => run());
     if ($('#title').value) run(true);
+    const deepBtn = $('#deep');
+    if (deepBtn) deepBtn.addEventListener('click', async () => {
+      deepBtn.disabled = true; const old = deepBtn.textContent; deepBtn.textContent = 'Checking…';
+      await run(false, true); deepBtn.textContent = old; deepBtn.disabled = false;
+    });
   }
 
   /* ---- copy buttons ---- */

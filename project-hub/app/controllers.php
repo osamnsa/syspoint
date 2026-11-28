@@ -14,6 +14,14 @@ function dept_allowed(array $u, int $deptId): bool
     return $inst !== null && ($u['role'] === 'super_admin' || (int) $u['institution_id'] === $inst);
 }
 
+/** Cost cap for AI checks: 30 per user per hour. Returns false (use local scoring only) when exceeded. */
+function deep_allowed(int $userId): bool
+{
+    if (!llm_enabled() || throttle_count("deep:$userId", 3600) >= 30) return false;
+    throttle_hit("deep:$userId");
+    return true;
+}
+
 function topic_visible_to(?array $u, array $t): bool
 {
     if ($t['review_status'] === 'approved') return $u !== null || config()['app']['public_index'];
@@ -24,6 +32,7 @@ function topic_visible_to(?array $u, array $t): bool
 function page_home(): never
 {
     $u = current_user();
+    if ($u) { require_login(); render('dashboard', ['d' => dashboard_data($u)], 'Dashboard'); }
     $show = $u || config()['app']['public_index'];
     $recent = [];
     if ($show) $recent = db()->query(TOPIC_SELECT . " WHERE t.review_status = 'approved' ORDER BY t.reviewed_at DESC LIMIT 6")->fetchAll();
@@ -198,7 +207,7 @@ function read_topic_form(array $u): array
 function page_submit(): never
 {
     $u = require_login();
-    $form = ['author' => $u['name'], 'department_id' => $u['department_id'], 'year' => (int) date('Y')];
+    $form = ['author' => $u['name'], 'department_id' => $u['department_id'], 'year' => (int) date('Y'), 'title' => mb_substr(trim((string) ($_GET['title'] ?? '')), 0, 300)];
     $needNote = false;
     if (is_post()) {
         csrf_check();
@@ -209,7 +218,7 @@ function page_submit(): never
         elseif (mb_strlen($form['title']) < 10) $err = 'Give the full topic title (at least 10 characters).';
         elseif (mb_strlen($form['abstract']) < 40) $err = 'Add a short description of what the project is about (at least 40 characters).';
         if (!$err) {
-            $chk = topic_check($form, $form['department_id']);
+            $chk = topic_check($form, $form['department_id'], 'institution', deep_allowed((int) $u['id']));   // AI-assisted on every real submission (cost-capped)
             $top = $chk['approved'][0] ?? null;
             if ($chk['exact']) {
                 audit('submit_blocked_exact', 'topic:' . $chk['exact']['id'], $form['title']);
@@ -246,8 +255,10 @@ function api_check(): never
     $q = ['title' => mb_substr((string) ($j['title'] ?? ''), 0, 300), 'abstract' => mb_substr((string) ($j['abstract'] ?? ''), 0, 4000), 'keywords' => mb_substr((string) ($j['keywords'] ?? ''), 0, 400)];
     if (mb_strlen($q['title']) < 6) json_out(['matches' => [], 'pending_conflict' => false, 'exact' => null]);
     $scope = in_array($j['scope'] ?? '', ['department', 'faculty', 'institution', 'all'], true) ? $j['scope'] : 'institution';
-    $r = topic_check($q, $dept, $scope);
-    json_out(['matches' => array_map('match_public', $r['approved']), 'pending_conflict' => $r['pending_conflict'],
+    $wantDeep = !empty($j['deep']) && llm_enabled();
+    $deep = $wantDeep && deep_allowed((int) $u['id']);
+    $r = topic_check($q, $dept, $scope, $deep);
+    json_out(['matches' => array_map('match_public', $r['approved']), 'pending_conflict' => $r['pending_conflict'], 'ai' => $r['ai'], 'ai_limited' => $wantDeep && !$deep,
         'exact' => $r['exact'] ? ['title' => $r['exact']['title']] : null]);
 }
 
@@ -326,7 +337,10 @@ function page_review_topic(int $id): never
     $t = topic_get($id);
     if (!$t || !can_review($u, $t)) abort(404);
     $ctx = ['did' => (int) $t['department_id'], 'fid' => (int) $t['fid'], 'iid' => (int) $t['iid']];
-    $similar = sim_rank($t, topic_candidates(sim_doc($t), $ctx, 'all', ['approved', 'pending'], $id), 8, 0.25);
+    $extra = llm_expand($t) ?? [];
+    $similar = sim_rank($t, topic_candidates(sim_doc($t), $ctx, 'all', ['approved', 'pending'], $id, $extra), 10, $extra ? 0.03 : 0.25);
+    if ($similar && ($verdicts = llm_judge($t, $similar))) $similar = llm_apply($similar, $verdicts);
+    $similar = array_slice(array_filter($similar, static fn($m) => $m['score'] >= 0.25), 0, 8);
     $self = (int) $t['submitted_by'] === (int) $u['id'];
     render('review_topic', ['t' => $t, 'similar' => $similar, 'self' => $self], 'Review: ' . $t['title']);
 }

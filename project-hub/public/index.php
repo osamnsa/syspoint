@@ -46,7 +46,7 @@ try {
     }
     abort($methodAllowed ? 404 : 405);
 } catch (Throwable $e) {
-    error_log('[topicvault] ' . $e);
+    error_log('[projecthub] ' . $e);
     http_response_code(500);
     if (config()['app']['debug']) throw $e;
     render('error', ['code' => 500, 'msg' => 'Something went wrong on our side. Please try again.'], 'Error');

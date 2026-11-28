@@ -101,7 +101,7 @@ function sim_fingerprint(string $title): string
 }
 
 /** Boolean-mode FULLTEXT query: each word, its stem prefix and its concept synonyms (all optional). */
-function sim_fulltext_query(string $text): string
+function sim_fulltext_query(string $text, array $extra = []): string
 {
     $groups = sim_concepts();
     $terms = [];
@@ -112,7 +112,8 @@ function sim_fulltext_query(string $text): string
         $key = $groups['map'][$w] ?? $groups['map'][$s] ?? null;
         if ($key !== null) foreach (explode(' ', $groups['groups'][$key]) as $syn) if (strlen($syn) >= 3) $terms[] = $syn;
     }
-    return implode(' ', array_slice(array_unique($terms), 0, 60));   // words only: no operator can be injected
+    foreach ($extra as $w) if (preg_match('/^[a-z0-9]{3,}$/', (string) $w)) $terms[] = $w;   // LLM-suggested words (already tokenised)
+    return implode(' ', array_slice(array_unique($terms), 0, 120));   // words only: no operator can be injected
 }
 
 function sim_tfidf_cos(array $q, array $docs): array
