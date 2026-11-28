@@ -60,14 +60,35 @@ function slot_message(string $level, array $holder): string
         . ($holder['review_status'] === 'pending' ? '. Withdraw the pending one first if you want to change it.' : '.');
 }
 
-/** One entry per level the student's institution offers: the live project, or the latest rejected attempt, or nothing. */
+/** The level a viewer is confined to: students see only their own level's topics. Staff (reviewers/admins) see every level. */
+function viewer_level(?array $u): ?string { return ($u && $u['role'] === 'student' && isset(LEVELS[$u['level'] ?? ''])) ? $u['level'] : null; }
+
+/**
+ * The student's project cards: their current level first (always), then any other level where they already hold a project
+ * (earlier levels, read-only). A student never sees empty slots for levels they are not at.
+ */
 function student_slots(array $u): array
 {
+    $cur = $u['level'] ?: null;
     $slots = [];
-    foreach (levels_for_type(institution_type_of_user($u)) as $lv) {
-        $st = db()->prepare(TOPIC_SELECT . ' WHERE t.submitted_by = ? AND t.level = ? ORDER BY (t.review_status = \'rejected\'), t.id DESC LIMIT 1');
-        $st->execute([$u['id'], $lv]);
-        $slots[$lv] = ['level' => $lv, 'topic' => $st->fetch() ?: null];
+    $latest = static function (int $uid, string $lv): ?array {
+        $st = db()->prepare(TOPIC_SELECT . " WHERE t.submitted_by = ? AND t.level = ? ORDER BY (t.review_status = 'rejected'), t.id DESC LIMIT 1");
+        $st->execute([$uid, $lv]);
+        return $st->fetch() ?: null;
+    };
+    if ($cur) $slots[$cur] = ['level' => $cur, 'topic' => $latest((int) $u['id'], $cur), 'current' => true];
+    foreach (array_keys(LEVELS) as $lv) {
+        if ($lv === $cur) continue;
+        if ($t = $latest((int) $u['id'], $lv)) $slots[$lv] = ['level' => $lv, 'topic' => $t, 'current' => false];
     }
     return $slots;
+}
+
+/** A student's own earlier-level project that the new topic is too close to (the OND topic resubmitted as HND, etc.). */
+function own_earlier_match(array $q, int $userId, string $level): ?array
+{
+    $st = db()->prepare(TOPIC_SELECT . " WHERE t.submitted_by = ? AND t.level <> ? AND t.review_status IN ('approved','pending')");
+    $st->execute([$userId, $level]);
+    $r = sim_rank($q, $st->fetchAll(), 1, SIM_HIGH);
+    return $r[0] ?? null;
 }

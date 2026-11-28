@@ -33,7 +33,7 @@ input[type=checkbox]{width:auto;margin:0}input.short{width:6em}
 .sim{border-left:4px solid var(--warn);padding:4px 0 4px 12px;margin:10px 0}.sim.high{border-color:var(--bad)}
 meter{width:90px;height:10px;vertical-align:middle}.bar-sep{margin-left:10px}
 .secret{font-size:1.1rem;letter-spacing:.05em;background:var(--bg);padding:4px 8px;border-radius:6px;word-break:break-all}
-.userrow{display:grid;grid-template-columns:2fr 1fr 2fr auto auto;gap:10px;align-items:end}.userrow label{margin:0}
+.userrow{display:grid;grid-template-columns:2fr 1fr 2fr 1fr auto auto;gap:10px;align-items:end}.userrow label{margin:0}
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.88rem}th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 .pager{display:flex;gap:10px}.uploader{margin-top:14px;border-top:1px solid var(--line);padding-top:6px}
 footer{padding:20px 16px 40px;text-align:center}

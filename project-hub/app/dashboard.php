@@ -11,14 +11,15 @@ function dash_one(string $sql, array $p = []): array
 
 function dashboard_data(array $u): array
 {
-    $d = ['role' => $u['role'], 'stats' => archive_stats()];
+    $d = ['role' => $u['role'], 'stats' => archive_stats(viewer_level($u))];
     $d['scope'] = $u['institution_id'] ? (dash_one('SELECT i.name iname, d.name dname FROM institutions i LEFT JOIN departments d ON d.id = ? WHERE i.id = ?', [$u['department_id'], $u['institution_id']])[0] ?? []) : [];
 
     // Students hold one project per level: show those slots, not a list of submissions.
     if ($u['role'] === 'student') $d['slots'] = student_slots($u);
 
-    $d['recent'] = $u['department_id'] ? dash_one(TOPIC_SELECT . " WHERE t.review_status = 'approved' AND t.department_id = ? ORDER BY t.reviewed_at DESC LIMIT 4", [$u['department_id']]) : [];
-    if (!$d['recent']) $d['recent'] = dash_one(TOPIC_SELECT . " WHERE t.review_status = 'approved' ORDER BY t.reviewed_at DESC LIMIT 4");
+    $lv = viewer_level($u) ? ' AND t.level = ' . db()->quote(viewer_level($u)) : '';
+    $d['recent'] = $u['department_id'] ? dash_one(TOPIC_SELECT . " WHERE t.review_status = 'approved' AND t.department_id = ? $lv ORDER BY t.reviewed_at DESC LIMIT 4", [$u['department_id']]) : [];
+    if (!$d['recent']) $d['recent'] = dash_one(TOPIC_SELECT . " WHERE t.review_status = 'approved' $lv ORDER BY t.reviewed_at DESC LIMIT 4");
 
     if (is_staff($u)) {
         $q = review_queue($u);

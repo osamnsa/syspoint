@@ -15,18 +15,28 @@ and filters (institution, level, year, status). With the AI key set it also matc
 *pending indexing*, *indexed* and *not indexed* (with a reason category). Admins get an **Index coverage** report (indexed / pending /
 not indexed, why topics were declined, indexed per month, per department, anything stuck for over a week).
 
-## Levels: one project per level
+## Levels
 What a student can register depends on the institution type (set when the institution is created):
 
-| Institution type | Levels, one project each |
+| Institution type | Levels |
 |---|---|
 | University | Undergraduate, Master's, Doctorate |
 | Polytechnic | OND, HND |
 | College of Education | NCE |
 
-A student holds at most one *live* (pending or approved) project per level. This is enforced by a unique key in the database, so two
-simultaneous submissions cannot both succeed. A topic that is not indexed frees the level for a new attempt; a pending one can be
-withdrawn. The student dashboard shows one card per level, never a list of submissions.
+**A student chooses their level at sign-up and is confined to it.** They only see, search, get suggestions for, open and download
+topics at that level, and they register their project at that level. The dashboard shows one project card. Staff (reviewers and
+admins) see every level. A student can hold only one live (pending or approved) project at a level, enforced by a unique key in the
+database so a double-click or two tabs cannot create two. A topic that is not indexed lets the student submit a new one; a pending one
+can be withdrawn.
+
+**Duplicates are judged within a level only.** An OND, HND and Master's student can legitimately write on a similar theme at
+different depth, so a similar topic at another level never blocks anyone. The exception is a student's *own* earlier work: if a new
+topic is very close to their own project at another level (the OND topic resubmitted as HND), they must explain how it goes further,
+and the reviewer sees the flag. Identical files are refused across all levels.
+
+The level is self-declared at sign-up (there is no student-records check), so moving up, or correcting a wrong choice, is done by an
+institution admin under **Users**. An admin can only set a level the institution offers.
 
 ## How a topic gets in
 1. A student registers a topic for a free level. While typing, it is checked against the archive for **same words** and **same meaning**.
@@ -35,7 +45,7 @@ withdrawn. The student dashboard shows one card per level, never a list of submi
 
 ## Fresh topic ideas
 Students who need a topic use **Find a fresh topic**: Claude proposes ideas for their department and level, then *every* idea is
-checked against the whole archive (all institutions) and against topics still waiting for review. Anything that already exists, or is
+checked against the whole archive (all institutions) and against topics still waiting for review. Anything that already exists at that level, or is
 close to something that does, is thrown away; if too few survive, a second round is requested. Each idea shows what the closest existing
 topic was. "Use this idea" pre-fills the registration form. Capped at 10 requests per user per hour; needs `ANTHROPIC_API_KEY`.
 
@@ -76,12 +86,12 @@ departments, and promote reviewers under **Users**.
 
 ## Tests
     mysql -e "CREATE DATABASE projecthub_test CHARACTER SET utf8mb4" && mysql projecthub_test < database/schema.sql
-    DB_NAME=projecthub_test DB_USER=… DB_PASS=… php tests/run.php          # 87 logic/security/AI checks (wipes that DB!)
+    DB_NAME=projecthub_test DB_USER=… DB_PASS=… php tests/run.php          # 99 logic/security/AI checks (wipes that DB!)
     # browser test (needs Playwright): seed, start the server, run
     SECRET=$(php tests/e2e/seed.php)
     php -S 127.0.0.1:18780 tests/mock_anthropic.php &                         # stand-in for the Claude API
     ANTHROPIC_API_KEY=test-key ANTHROPIC_BASE_URL=http://127.0.0.1:18780 php -S 127.0.0.1:8099 -t public bin/dev-router.php &
-    SECRET=$SECRET node tests/e2e/e2e.cjs                                    # 48 UI/security checks
+    SECRET=$SECRET node tests/e2e/e2e.cjs                                    # 56 UI/security checks
 
 ## Not built yet (worth doing before going wide)
 The AI checks are tested against a mock of the Messages API, not yet against the live API with a real key.

@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS users (
   role ENUM('student','reviewer','inst_admin','super_admin') NOT NULL DEFAULT 'student',
   institution_id INT UNSIGNED NULL,
   department_id INT UNSIGNED NULL,
+  level ENUM('UG','MASTERS','PHD','OND','HND','NCE') NULL COMMENT 'students only: the level they study at. Decides which topics they can see and which level they register a project at',
   active TINYINT(1) NOT NULL DEFAULT 1,
   totp_secret TEXT NULL COMMENT 'AES-256-GCM encrypted, base64',
   totp_enabled TINYINT(1) NOT NULL DEFAULT 0,

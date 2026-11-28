@@ -37,9 +37,11 @@ function scope_sql(array $ctx, string $scope): array
  * plus the department's latest rows so typos still get compared.
  * $statuses: which review statuses to include (students only ever see 'approved').
  */
-function topic_candidates(string $text, array $ctx, string $scope, array $statuses, ?int $excludeId = null, array $extraTerms = []): array
+function topic_candidates(string $text, array $ctx, string $scope, array $statuses, ?int $excludeId = null, array $extraTerms = [], ?string $level = null): array
 {
     [$sw, $sp] = scope_sql($ctx, $scope);
+    // Topics are only ever compared within a level: a Master's topic and an OND topic may legitimately be similar.
+    if ($level !== null && isset(LEVELS[$level])) $sw .= ' AND t.level = ' . db()->quote($level);
     $in = implode(',', array_fill(0, count($statuses), '?'));
     $ex = $excludeId ? ' AND t.id <> ' . (int) $excludeId : '';
     $rows = [];
@@ -51,7 +53,8 @@ function topic_candidates(string $text, array $ctx, string $scope, array $status
         $st->execute(array_merge([$ft], $statuses, $sp, [$ft]));
         foreach ($st->fetchAll() as $r) $rows[$r['id']] = $r;
     }
-    $st = db()->prepare(TOPIC_SELECT . " WHERE t.review_status IN ($in) AND d.id = ? $ex ORDER BY t.id DESC LIMIT 100");
+    $lvOnly = ($level !== null && isset(LEVELS[$level])) ? ' AND t.level = ' . db()->quote($level) : '';
+    $st = db()->prepare(TOPIC_SELECT . " WHERE t.review_status IN ($in) AND d.id = ? $lvOnly $ex ORDER BY t.id DESC LIMIT 100");
     $st->execute(array_merge($statuses, [$ctx['did']]));
     foreach ($st->fetchAll() as $r) $rows[$r['id']] ??= $r;
     return array_values($rows);
@@ -68,15 +71,16 @@ function match_public(array $m): array
  * 'approved' = matches in the archive (shown to the student);
  * 'pending_conflict' = a similar topic is waiting for review (existence only, never details).
  */
-function topic_check(array $q, int $deptId, string $scope = 'institution', bool $deep = false): array
+function topic_check(array $q, int $deptId, string $scope = 'institution', bool $deep = false, ?string $level = null): array
 {
+    $level ??= isset(LEVELS[$q['level'] ?? '']) ? $q['level'] : null;
     $ctx = dept_context($deptId);
     if (!$ctx) return ['approved' => [], 'pending_conflict' => false, 'exact' => null, 'ai' => false];
     $text = sim_doc($q);
 
     // Fast local pass always runs. With $deep, the LLM widens retrieval (paraphrase vocabulary) and judges the closest few.
     $extra = ($deep && llm_enabled()) ? (llm_expand($q) ?? []) : [];
-    $ranked = sim_rank($q, topic_candidates($text, $ctx, $scope, ['approved'], null, $extra), 12, $extra ? 0.03 : 0.2);
+    $ranked = sim_rank($q, topic_candidates($text, $ctx, $scope, ['approved'], null, $extra, $level), 12, $extra ? 0.03 : 0.2);
     $ai = false;
     if ($deep && llm_enabled() && $ranked && ($verdicts = llm_judge($q, $ranked))) {
         $ranked = llm_apply($ranked, $verdicts);
@@ -84,11 +88,11 @@ function topic_check(array $q, int $deptId, string $scope = 'institution', bool 
     }
     $approved = array_slice(array_values(array_filter($ranked, static fn($m) => $m['score'] >= 0.2)), 0, 8);
     $exact = null;
-    $st = db()->prepare("SELECT t.id, t.title FROM topics t WHERE t.fingerprint = ? AND t.department_id = ? AND t.review_status IN ('approved','pending') LIMIT 1");
-    $st->execute([sim_fingerprint((string) $q['title']), $deptId]);
+    $st = db()->prepare("SELECT t.id, t.title FROM topics t WHERE t.fingerprint = ? AND t.department_id = ? AND (? IS NULL OR t.level = ?) AND t.review_status IN ('approved','pending') LIMIT 1");
+    $st->execute([sim_fingerprint((string) $q['title']), $deptId, $level, $level]);
     if ($row = $st->fetch()) $exact = $row;
 
-    $pending = sim_rank($q, array_filter(topic_candidates($text, $ctx, 'institution', ['pending']), static fn($r) => $r['review_status'] === 'pending'), 1, SIM_HIGH);
+    $pending = sim_rank($q, array_filter(topic_candidates($text, $ctx, 'institution', ['pending'], null, [], $level), static fn($r) => $r['review_status'] === 'pending'), 1, SIM_HIGH);
     return ['approved' => $approved, 'pending_conflict' => (bool) $pending, 'exact' => $exact, 'ai' => $ai];
 }
 
@@ -200,17 +204,18 @@ function archive_search(string $q, array $f, bool $semantic = false): array
 }
 
 /** Type-ahead: indexed titles whose words start with what has been typed. */
-function archive_suggest(string $q, int $limit = 6): array
+function archive_suggest(string $q, int $limit = 6, ?string $level = null): array
 {
+    $lv = ($level !== null && isset(LEVELS[$level])) ? ' AND t.level = ' . db()->quote($level) : '';
     $tokens = array_values(array_filter(sim_tokens($q), static fn($t) => strlen($t) >= 2));
     if (!$tokens) return [];
     $long = array_filter($tokens, static fn($t) => strlen($t) >= 3);
     if ($long) {
         $bool = implode(' ', array_map(static fn($t) => '+' . $t . '*', $long));
-        $st = db()->prepare("SELECT t.id, t.title FROM topics t WHERE t.review_status = 'approved' AND MATCH(t.title, t.keywords, t.abstract) AGAINST (? IN BOOLEAN MODE) LIMIT $limit");
+        $st = db()->prepare("SELECT t.id, t.title FROM topics t WHERE t.review_status = 'approved'$lv AND MATCH(t.title, t.keywords, t.abstract) AGAINST (? IN BOOLEAN MODE) LIMIT $limit");
         $st->execute([$bool]);
     } else {
-        $st = db()->prepare("SELECT t.id, t.title FROM topics t WHERE t.review_status = 'approved' AND t.title LIKE ? LIMIT $limit");
+        $st = db()->prepare("SELECT t.id, t.title FROM topics t WHERE t.review_status = 'approved'$lv AND t.title LIKE ? LIMIT $limit");
         $st->execute([addcslashes($tokens[0], '%_\\') . '%']);
     }
     return $st->fetchAll();
@@ -233,10 +238,11 @@ function index_coverage(array $u): array
     return $c;
 }
 
-function archive_stats(): array
+function archive_stats(?string $level = null): array
 {
+    $lv = ($level !== null && isset(LEVELS[$level])) ? ' AND level = ' . db()->quote($level) : '';
     return db()->query("SELECT COUNT(*) AS topics, COALESCE(SUM(file_status = 'approved'), 0) AS files,
-        (SELECT COUNT(*) FROM institutions) AS institutions FROM topics WHERE review_status = 'approved'")->fetch();
+        COUNT(DISTINCT (SELECT f.institution_id FROM departments d JOIN faculties f ON f.id = d.faculty_id WHERE d.id = department_id)) AS institutions FROM topics WHERE review_status = 'approved'$lv")->fetch();
 }
 
 // ---------- files ----------
@@ -313,6 +319,8 @@ function can_download(array $u, array $t): bool
 {
     if ($t['file_status'] !== 'approved' && !($t['file_key'] && (can_review($u, $t) || (int) $t['submitted_by'] === (int) $u['id']))) return false;
     if (!$t['file_key']) return false;
+    $lvl = viewer_level($u);                       // a student can only download work at their own level (or their own work)
+    if ($lvl !== null && $lvl !== $t['level'] && (int) $t['submitted_by'] !== (int) $u['id']) return false;
     if ($u['role'] === 'super_admin' || (int) $t['submitted_by'] === (int) $u['id']) return true;
     return config()['app']['cross_institution_downloads'] || (int) $u['institution_id'] === (int) $t['iid'];
 }

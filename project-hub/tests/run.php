@@ -53,14 +53,14 @@ $pdo = db();
 $pdo->exec("INSERT INTO institutions (id,name,type,email_domain) VALUES (1,'Uni A','university','a.edu'),(2,'Poly B','polytechnic',NULL),(3,'College C','college_of_education',NULL)");
 $pdo->exec("INSERT INTO faculties (id,institution_id,name) VALUES (1,1,'Eng'),(2,2,'Sci'),(3,3,'Edu')");
 $pdo->exec("INSERT INTO departments (id,faculty_id,name) VALUES (1,1,'CS'),(2,1,'Civil'),(3,2,'Physics'),(4,3,'Arts Education')");
-$mk = fn(string $email, string $role, ?int $inst, ?int $dept) => (function () use ($pdo, $email, $role, $inst, $dept) {
-    $pdo->prepare('INSERT INTO users (email,name,password_hash,role,institution_id,department_id) VALUES (?,?,?,?,?,?)')->execute([$email, $email, hash_password('x'), $role, $inst, $dept]);
+$mk = fn(string $email, string $role, ?int $inst, ?int $dept, ?string $level = null) => (function () use ($pdo, $email, $role, $inst, $dept, $level) {
+    $pdo->prepare('INSERT INTO users (email,name,password_hash,role,institution_id,department_id,level) VALUES (?,?,?,?,?,?,?)')->execute([$email, $email, hash_password('x'), $role, $inst, $dept, $level]);
     return $pdo->query('SELECT * FROM users WHERE id = ' . $pdo->lastInsertId())->fetch();
 })();
-$stu = $mk('stu@a.edu', 'student', 1, 1); $stu2 = $mk('stu2@a.edu', 'student', 1, 1);
+$stu = $mk('stu@a.edu', 'student', 1, 1, 'UG'); $stu2 = $mk('stu2@a.edu', 'student', 1, 1, 'UG');
 $rev = $mk('rev@a.edu', 'reviewer', 1, 1); $revB = $mk('revb@a.edu', 'reviewer', 1, 2);
 $adm = $mk('adm@a.edu', 'inst_admin', 1, null); $sup = $mk('sup@x.edu', 'super_admin', null, null);
-$stuB = $mk('stu@b.edu', 'student', 2, 3);
+$stuB = $mk('stu@b.edu', 'student', 2, 3, 'OND');
 
 $form = fn(string $title, int $dept = 1) => ['department_id' => $dept, 'title' => $title, 'abstract' => 'A system for recording attendance of students in lectures using a web portal.',
     'keywords' => 'attendance', 'author' => 'X', 'supervisor' => '', 'year' => 2025, 'level' => 'UG', 'work_status' => 'ongoing', 'similarity_note' => ''];
@@ -123,8 +123,8 @@ same([levels_for_type('polytechnic'), levels_for_type('university'), levels_for_
     [['OND', 'HND'], ['UG', 'MASTERS', 'PHD'], ['NCE']], 'polytechnic OND+HND, university UG+Master+PhD, college of education NCE only');
 same([levels_for_dept(1), levels_for_dept(3), levels_for_dept(4)], [['UG', 'MASTERS', 'PHD'], ['OND', 'HND'], ['NCE']], 'a department inherits its institution type\'s levels');
 ok(slot_holder((int) $stu['id'], 'UG')['id'] === $id1 && slot_holder((int) $stu['id'], 'MASTERS') === null, 'student holds the UG slot, MASTERS is free');
-same(free_levels($stu), ['MASTERS', 'PHD'], 'free levels exclude the one already held');
-same(free_levels($stuB), ['OND', 'HND'], 'polytechnic student sees OND and HND');
+same(free_levels($stu), [], 'a student registers at their own level only, and that level is taken');
+same(free_levels($stuB), ['OND'], 'a polytechnic OND student can register at OND (not HND)');
 $dupe = false;
 try { topic_create($form('Another undergraduate topic that should be refused'), (int) $stu['id'], null); } catch (PDOException $e) { $dupe = $e->getCode() === '23000'; }
 ok($dupe, 'DATABASE refuses a 2nd UG project for the same student (race-proof)');
@@ -138,12 +138,34 @@ same(slot_holder((int) $stu2['id'], 'UG'), null, 'a rejected topic frees the lev
 $r2 = topic_create($form('Second attempt: water quality sensors for boreholes'), (int) $stu2['id'], null);
 ok($r2 > $r1, 'student can submit again after a rejection');
 $sl = student_slots($stu2);
-same([array_keys($sl), $sl['UG']['topic']['id']], [['UG', 'MASTERS', 'PHD'], $r2], 'dashboard slot shows the live topic, not the rejected one');
+same([array_keys($sl), $sl['UG']['topic']['id']], [['UG'], $r2], 'dashboard shows ONE card (their level) with the live topic, not the rejected one');
 same(topic_get($r1)['reject_category'], 'unclear', 'rejection category recorded');
-$s3 = $mk('s3@a.edu', 'student', 1, 1);
+$s3 = $mk('s3@a.edu', 'student', 1, 1, 'UG');
 $t3 = topic_create($form('Third unrelated topic on poultry feed formulation'), (int) $s3['id'], null);
 topic_decide($t3, 'reject', 'Not for this level at all', $rev, 'bogus');
 same(topic_get($t3)['reject_category'], null, 'an unknown rejection category is not stored');
+
+echo "level confinement (students only see, search and compare within their own level)\n";
+$ondS = $mk('ond@b.edu', 'student', 2, 3, 'OND'); $hndS = $mk('hnd@b.edu', 'student', 2, 3, 'HND');
+$hndTopic = topic_create(['level' => 'HND'] + $form('Design and Implementation of an Online Student Attendance System with Reports', 3), (int) $hndS['id'], null);
+topic_decide($hndTopic, 'approve', '', $sup);
+same(viewer_level($ondS) . '/' . viewer_level($hndS) . '/' . var_export(viewer_level($rev), true), 'OND/HND/NULL', 'students are confined to their level; staff are not');
+$asOnd = topic_check(['level' => 'OND'] + $form('Online Student Attendance System', 3), 3, 'institution', false, 'OND');
+same([$asOnd['approved'], $asOnd['exact']], [[], null], 'a similar OND topic is NOT blocked by an HND topic (different levels may overlap)');
+$asHnd = topic_check(['level' => 'HND'] + $form('Online Student Attendance System', 3), 3, 'institution', false, 'HND');
+ok(count($asHnd['approved']) === 1, 'but at the SAME level the HND topic is flagged');
+$hndT = topic_get($hndTopic);
+ok(!topic_visible_to($ondS, $hndT) && topic_visible_to($hndS, $hndT) && topic_visible_to($rev, $hndT) && topic_visible_to($sup, $hndT), 'an OND student cannot open an HND topic; HND student and staff can');
+same([count(archive_suggest('attendance', 6, 'OND')), count(archive_suggest('attendance', 6, 'HND'))], [0, 1], 'type-ahead is confined to the level');
+ok(!in_array($hndTopic, array_column(archive_search('attendance system', ['level' => 'OND'])['rows'], 'id'), true) && in_array($hndTopic, array_column(archive_search('attendance system', ['level' => 'HND'])['rows'], 'id'), true), 'search is confined to the level');
+db()->prepare("UPDATE topics SET file_key = 'abc', file_status = 'approved', file_name = 'x.pdf' WHERE id = ?")->execute([$hndTopic]);
+$hndT = topic_get($hndTopic);
+ok(!can_download($ondS, $hndT) && can_download($hndS, $hndT) && can_download($sup, $hndT), 'an OND student cannot download HND work');
+ok(own_earlier_match(['title' => 'Online Student Attendance Systems for Lectures', 'abstract' => 'recording attendance of students in lectures using a web portal', 'keywords' => 'attendance'], (int) $stu['id'], 'MASTERS') !== null, 'a student\'s own earlier-level project is caught if resubmitted at the next level');
+same(own_earlier_match(['title' => 'Online Student Attendance Systems for Lectures', 'abstract' => '', 'keywords' => ''], (int) $stu2['id'], 'MASTERS'), null, '...but only against their OWN projects');
+same(user_update($adm, (int) $s3['id'], 'student', null, true, 'HND'), 'That level is not offered by this institution.', 'admin cannot set a level the institution does not offer');
+same(user_update($adm, (int) $s3['id'], 'student', null, true, 'MASTERS'), null, 'admin can move a student up a level');
+same(db()->query('SELECT level FROM users WHERE id = ' . (int) $s3['id'])->fetchColumn(), 'MASTERS', 'level saved');
 
 echo "search engine and index coverage\n";
 $rows = archive_search('attendance register', [], false)['rows'];
@@ -154,7 +176,7 @@ ok(in_array($id1, array_column(archive_suggest('onl att'), 'id'), true), 'type-a
 same(archive_suggest('"; DROP TABLE topics; --'), [], 'type-ahead input cannot inject operators');
 same(archive_list(['level' => 'UG'], 1)['total'], 1, 'level filter works');
 $cov = index_coverage($adm);
-ok((int) $cov['totals']['indexed'] >= 1 && (int) $cov['totals']['rejected'] >= 1 && $cov['reasons'][0]['cat'] === 'unclear', 'index coverage: totals and reasons');
+ok((int) $cov['totals']['indexed'] >= 1 && (int) $cov['totals']['rejected'] >= 1 && in_array('unclear', array_column($cov['reasons'], 'cat'), true), 'index coverage: totals and reasons');
 ok(count($cov['depts']) >= 2, 'index coverage: per-department rows');
 
 echo "llm (against a mock of the Messages API)\n";

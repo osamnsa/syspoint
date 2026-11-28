@@ -6,14 +6,14 @@
 </form>
 <form class="filterbar" method="get" action="<?= e(url('/search')) ?>"><input type="hidden" name="q" value="<?= e($q) ?>">
   <label>Institution<select name="institution"><option value="">Any</option><?php foreach ($tree as $i): ?><option value="<?= (int) $i['id'] ?>" <?= ($f['institution'] ?? 0) === $i['id'] ? 'selected' : '' ?>><?= e($i['name']) ?></option><?php endforeach; ?></select></label>
-  <label>Level<select name="level"><option value="">Any</option><?php foreach (LEVELS as $code => $lv): ?><option value="<?= e($code) ?>" <?= ($f['level'] ?? '') === $code ? 'selected' : '' ?>><?= e($lv['short']) ?></option><?php endforeach; ?></select></label>
+  <?php if (!$confined): ?><label>Level<select name="level"><option value="">Any</option><?php foreach (LEVELS as $code => $lv): ?><option value="<?= e($code) ?>" <?= ($f['level'] ?? '') === $code ? 'selected' : '' ?>><?= e($lv['short']) ?></option><?php endforeach; ?></select></label><?php endif; ?>
   <label>Year<input name="year" type="number" min="1980" max="2100" value="<?= e((string) ($f['year'] ?? '')) ?>" class="short"></label>
   <label>Status<select name="work_status"><option value="">Any</option><option value="ongoing" <?= ($f['work_status'] ?? '') === 'ongoing' ? 'selected' : '' ?>>Ongoing</option><option value="completed" <?= ($f['work_status'] ?? '') === 'completed' ? 'selected' : '' ?>>Completed</option></select></label>
   <?php foreach (['faculty', 'department'] as $k) if (!empty($f[$k])): ?><input type="hidden" name="<?= $k ?>" value="<?= (int) $f[$k] ?>"><?php endif; ?>
   <button class="btn ghost small">Apply</button>
 </form>
 
-<p class="muted small stats-line">About <?= number_format((int) $res['total']) ?> result<?= $res['total'] === 1 ? '' : 's' ?> (<?= number_format($secs, 2) ?> seconds)
+<p class="muted small stats-line"><?php if ($confined): ?><span class="badge">Showing <?= e(level_short($confined)) ?> topics</span> <?php endif; ?>About <?= number_format((int) $res['total']) ?> result<?= $res['total'] === 1 ? '' : 's' ?> (<?= number_format($secs, 2) ?> seconds)
   <?php if ($semantic): ?><span class="badge b-file" title="Also matched topics that use different words for the same idea">🤖 meaning-aware</span><?php endif; ?></p>
 
 <?php foreach ($res['rows'] as $t): ?>

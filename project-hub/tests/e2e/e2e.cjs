@@ -45,6 +45,8 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   await a.selectOption('[data-h=inst]', { label: 'University of Nigeria' }); await a.selectOption('[data-h=fac]', { label: 'Faculty of Engineering' });
   ok((await a.locator('[data-h=dep] option').count()) === 3, 'cascading selects: institution > faculty > department');
   await a.selectOption('[data-h=dep]', { label: 'Computer Science' });
+  ok((await a.locator('[name=level] option').allTextContents()).join('|').includes("Master's degree") && await a.locator('[name=level] option').count() === 4, 'level choices follow the institution type (university: UG, Master\'s, PhD)');
+  await a.selectOption('[name=level]', 'UG');
   await a.fill('[name=password]', 'password123'); await a.fill('[name=password2]', 'password123');
   await a.click('button.btn');
   await a.waitForSelector('.swal2-popup');
@@ -56,7 +58,7 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   ok(a.url() === BASE + '/', 'registered and logged in (toast shown)');
   ok(await a.locator('.bigsearch input[name=q]').count() === 1, 'home is a search engine: big search box first');
   const slotText = (await a.textContent('.slots')).replace(/\s+/g, ' ');
-  ok(await a.locator('.slot').count() === 3 && /Undergraduate project/.test(slotText) && /Master's project/.test(slotText) && /Doctorate project/.test(slotText), 'university student sees exactly three project slots (UG, Master\'s, Doctorate)');
+  ok(await a.locator('.slot').count() === 1 && /Undergraduate project/.test(slotText), 'an Undergraduate student sees ONE project card (their level), not a slot for every level');
   ok(!/Check my idea/.test(await a.textContent('main')), 'no "add more submissions" controls on the dashboard');
   await a.goto(BASE + '/');
   await a.screenshot({ path: OUT + '/1-dashboard-student.png', fullPage: true });
@@ -68,12 +70,12 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   await a.fill('#keywords', 'attendance, web portal');
   await a.waitForSelector('#check:not([hidden])');
   ok((await a.textContent('#check')).includes('Nothing similar'), 'live check: nothing similar in an empty archive');
-  ok(await a.locator('select[name=level] option').count() === 3, 'level choices are the university levels');
+  ok(await a.locator('select[name=level]').count() === 0 && (await a.inputValue('input[name=level][type=hidden]')) === 'UG', 'the student\'s level is fixed on the form (no level picker)');
   await a.click('#submit-form button[data-confirm-button="Submit"]'); await swal(a);
   await a.waitForURL('**/my');
   ok((await a.textContent('.slot.is-pending')).includes('Pending indexing'), 'the Undergraduate slot is now pending indexing');
   await a.goto(BASE + '/submit');
-  ok(await a.locator('select[name=level] option').count() === 2 && !(await a.locator('select[name=level]').innerHTML()).includes('value="UG"'), 'the used level is no longer offered (one project per level)');
+  ok(a.url().endsWith('/my'), 'a second project at the same level cannot even be started (redirected to My projects)');
   await a.screenshot({ path: OUT + '/2-my.png' });
 
   // ---- student B (same dept) cannot see pending topic of A ----
@@ -82,6 +84,7 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   await b.fill('[name=name]', 'Bola Student'); await b.fill('[name=email]', 'bola@unn.test');
   await b.selectOption('[data-h=inst]', { label: 'University of Nigeria' }); await b.selectOption('[data-h=fac]', { label: 'Faculty of Engineering' });
   await b.selectOption('[data-h=dep]', { label: 'Computer Science' });
+  await b.selectOption('[name=level]', 'UG');
   await b.fill('[name=password]', 'Another-pass-77'); await b.fill('[name=password2]', 'Another-pass-77');
   await b.click('button.btn'); await b.waitForSelector('.swal2-toast');
   await b.goto(BASE + '/search?q=attendance');
@@ -167,27 +170,55 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   ok((await sr.textContent('.empty-state')).includes('fresh idea'), 'no results: suggests it may be a fresh idea');
 
   // ---- fresh ideas (AI mocked) ----
-  await a.goto(BASE + '/ideas?level=MASTERS');
-  await a.fill('#idea-interests', 'farming'); await a.click('#idea-go');
-  await a.waitForSelector('.idea-card', { timeout: 60000 });
-  const cards = await a.locator('.idea-card').count();
-  ok(cards >= 2 && !(await a.textContent('#idea-out')).includes('Fingerprint'), 'fresh ideas shown; the one already in the archive was filtered out');
-  ok((await a.textContent('#idea-out')).includes('Not in the archive'), 'each idea is marked as checked against the archive');
-  await a.screenshot({ path: OUT + '/9-ideas.png', fullPage: true });
-  await a.click('.idea-card a.btn >> nth=0');
-  await a.waitForURL('**/submit?*');
-  ok((await a.inputValue('select[name=level]')) === 'MASTERS' && (await a.inputValue('#title')).length > 10, '"Use this idea" prefills the submit form for that level');
+  await b.goto(BASE + '/ideas');
+  await b.fill('#idea-interests', 'farming'); await b.click('#idea-go');
+  await b.waitForSelector('.idea-card', { timeout: 60000 });
+  const cards = await b.locator('.idea-card').count();
+  ok(cards >= 2 && !(await b.textContent('#idea-out')).includes('Fingerprint'), 'fresh ideas shown; the one already in the archive was filtered out');
+  ok((await b.textContent('#idea-out')).includes('Not in the archive'), 'each idea is marked as checked against the archive');
+  await b.screenshot({ path: OUT + '/9-ideas.png', fullPage: true });
+  await b.click('.idea-card a.btn >> nth=0');
+  await b.waitForURL('**/submit?*');
+  ok((await b.inputValue('input[name=level][type=hidden]')) === 'UG' && (await b.inputValue('#title')).length > 10, '"Use this idea" prefills the submit form at the student\'s level');
+
+  // ---- a Master's student: different level, different world ----
+  const ms = await newCtx();
+  await ms.goto(BASE + '/register');
+  await ms.fill('[name=name]', "Chidi Masters"); await ms.fill('[name=email]', 'chidi@unn.test');
+  await ms.selectOption('[data-h=inst]', { label: 'University of Nigeria' }); await ms.selectOption('[data-h=fac]', { label: 'Faculty of Engineering' }); await ms.selectOption('[data-h=dep]', { label: 'Computer Science' });
+  await ms.selectOption('[name=level]', 'MASTERS');
+  await ms.fill('[name=password]', 'Masters-pass-2026'); await ms.fill('[name=password2]', 'Masters-pass-2026'); await ms.click('button.btn');
+  await ms.waitForSelector('.swal2-toast');
+  ok(/Master's project/.test(await ms.textContent('.slots')) && await ms.locator('.slot').count() === 1, "Master's student gets a Master's project card");
+  await ms.goto(BASE + '/search?q=attendance');
+  ok((await ms.textContent('main')).includes('Nothing in the archive matches') && (await ms.textContent('main')).includes("Showing Master's topics"), "search is confined to Master's: the Undergraduate topic is invisible");
+  await ms.goto(BASE + '/search?q=attendance&level=UG');
+  ok((await ms.textContent('main')).includes('Nothing in the archive matches'), 'asking for another level in the URL does not get around it');
+  ok((await ms.request.get(BASE + '/topic/1')).status() === 404, 'opening an Undergraduate topic directly is refused (404)');
+  ok((await ms.request.get(BASE + '/api/suggest?q=online+att')).ok() && (await (await ms.request.get(BASE + '/api/suggest?q=online+att')).json()).suggestions.length === 0, 'type-ahead never suggests another level\'s topics');
+  // ...yet he is free to write on a similar topic at his own level
+  await ms.goto(BASE + '/submit');
+  await ms.fill('#title', 'Design and Implementation of an Online Student Attendance System');
+  await ms.fill('#abstract', 'A research study on predicting absenteeism from attendance data using machine learning, building on lecture attendance records.');
+  await ms.waitForSelector('#check:not([hidden])');
+  ok((await ms.textContent('#check')).includes('Nothing similar'), 'a similar topic at another level is NOT flagged as a duplicate');
+  await ms.click('#submit-form button[data-confirm-button="Submit"]'); await swal(ms);
+  await ms.waitForURL('**/my');
+  ok((await ms.textContent('.slot.is-pending')).includes("Master's"), "the Master's student registered a similar topic at his own level");
+  await ms.screenshot({ path: OUT + '/1f-dashboard-masters.png', fullPage: true });
 
   // ---- polytechnic and college of education students get their own level sets ----
-  for (const [email, inst, fac, dep, expected] of [['poly@yaba.test', 'Yaba Polytechnic', 'School of Engineering', 'Electrical Engineering', ['OND', 'HND']], ['nce@fce.test', 'FCE Oyo', 'School of Arts', 'English', ['NCE']]]) {
+  execSync(`php ${__dirname}/clear-throttle.php`);   // sign-ups are limited to 5/hour/IP; this test registers more than that
+  for (const [email, inst, fac, dep, expected] of [['poly@yaba.test', 'Yaba Polytechnic', 'School of Engineering', 'Electrical Engineering', ['OND']], ['nce@fce.test', 'FCE Oyo', 'School of Arts', 'English', ['NCE']]]) {
     const x = await newCtx();
     await x.goto(BASE + '/register');
     await x.fill('[name=name]', 'Test Student'); await x.fill('[name=email]', email);
     await x.selectOption('[data-h=inst]', { label: inst }); await x.selectOption('[data-h=fac]', { label: fac }); await x.selectOption('[data-h=dep]', { label: dep });
+    await x.selectOption('[name=level]', expected[0]);
     await x.fill('[name=password]', 'Tricky-pass-2026'); await x.fill('[name=password2]', 'Tricky-pass-2026'); await x.click('button.btn');
     await x.waitForSelector('.swal2-toast');
     const labels = (await x.locator('.slot .lvl').allTextContents()).map(t => t.replace(/ project/i, '').trim());
-    ok(JSON.stringify(labels) === JSON.stringify(expected), `${inst}: slots are ${expected.join(' + ')}`);
+    ok(JSON.stringify(labels) === JSON.stringify(expected), `${inst}: gets one card: ${expected.join(' + ')}`);
     if (email.startsWith('poly')) await x.screenshot({ path: OUT + '/1e-dashboard-polytechnic.png', fullPage: true });
   }
 

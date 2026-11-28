@@ -10,12 +10,12 @@ $admin = in_array($user['role'], ['inst_admin', 'super_admin'], true);
     <button class="btn">Search</button>
     <ul id="suggest-list" class="suggest" role="listbox" hidden></ul>
   </form>
-  <p class="muted small"><?= (int) $d['stats']['topics'] ?> topic<?= (int) $d['stats']['topics'] === 1 ? '' : 's' ?> indexed from <?= (int) $d['stats']['institutions'] ?> institution<?= (int) $d['stats']['institutions'] === 1 ? '' : 's' ?>
+  <p class="muted small"><?= (int) $d['stats']['topics'] ?> <?= $user['role'] === 'student' ? e(level_short($user['level'])) . ' ' : '' ?>topic<?= (int) $d['stats']['topics'] === 1 ? '' : 's' ?> indexed from <?= (int) $d['stats']['institutions'] ?> institution<?= (int) $d['stats']['institutions'] === 1 ? '' : 's' ?>
     · finds the same idea even when it is worded differently</p>
 </section>
 
 <?php if ($user['role'] === 'student'): ?>
-  <h2>Your projects <span class="muted small">· <?= e($first) ?>, one per level</span></h2>
+  <h2>Your project <span class="muted small">· <?= e(level_label($user['level'])) ?></span></h2>
   <?php $slots = $d['slots']; require __DIR__ . '/_slots.php'; ?>
 <?php endif; ?>
 

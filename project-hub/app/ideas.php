@@ -47,7 +47,7 @@ function ideas_generate(array $u, string $level, string $interests): ?array
         foreach (array_slice($out['ideas'], 0, 12) as $idea) {
             $q = ['title' => llm_clean($idea['title'] ?? '', 300), 'abstract' => llm_clean($idea['description'] ?? '', 1000), 'keywords' => llm_clean($idea['keywords'] ?? '', 300)];
             if (mb_strlen($q['title']) < 10) continue;
-            $chk = topic_check($q + ['department_id' => $deptId], $deptId, 'all', false);
+            $chk = topic_check($q + ['department_id' => $deptId, 'level' => $level], $deptId, 'all', false, $level);   // fresh = new at THIS level
             $top = $chk['approved'][0] ?? null;
             if ($chk['exact'] || $chk['pending_conflict'] || ($top && $top['score'] >= IDEA_MAX_SIMILARITY)) {
                 $dropped++;

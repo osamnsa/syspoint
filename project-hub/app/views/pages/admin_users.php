@@ -8,6 +8,7 @@
     <option value="<?= $r ?>" <?= $x['role'] === $r ? 'selected' : '' ?>><?= e(str_replace('_', ' ', $r)) ?></option><?php endforeach; ?>
     <?php if ($x['role'] === 'super_admin'): ?><option selected>platform admin</option><?php endif; ?></select></label>
   <label>Department<select name="department_id" <?= $locked ? 'disabled' : '' ?>><option value="">(unchanged: <?= e($x['dname'] ?? 'none') ?>)</option><?php foreach ($depts as [$id, $label]): ?><option value="<?= $id ?>"><?= e($label) ?></option><?php endforeach; ?></select></label>
+  <label>Level<select name="level" <?= $locked || $x['role'] !== 'student' ? 'disabled' : '' ?>><option value="">(unchanged: <?= e($x['level'] ? level_short($x['level']) : 'none') ?>)</option><?php foreach (LEVELS as $code => $lv): ?><option value="<?= e($code) ?>"><?= e($lv['short']) ?></option><?php endforeach; ?></select></label>
   <label class="check"><input type="checkbox" name="active" <?= $x['active'] ? 'checked' : '' ?> <?= $locked ? 'disabled' : '' ?>> Active</label>
   <?php if (!$locked): ?><button class="btn small">Save</button><?php endif; ?>
 </form>

@@ -22,7 +22,11 @@ function deep_allowed(int $userId): bool
 
 function topic_visible_to(?array $u, array $t): bool
 {
-    if ($t['review_status'] === 'approved') return $u !== null || config()['app']['public_index'];
+    if ($t['review_status'] === 'approved') {
+        $lvl = viewer_level($u);                     // a student only sees topics at their own level (and always their own)
+        if ($lvl !== null && $lvl !== $t['level'] && (int) $t['submitted_by'] !== (int) $u['id']) return false;
+        return $u !== null || config()['app']['public_index'];
+    }
     return $u && ((int) $t['submitted_by'] === (int) $u['id'] || can_review($u, $t));
 }
 
@@ -34,7 +38,7 @@ function page_home(): never
     $show = $u || config()['app']['public_index'];
     $recent = [];
     if ($show) $recent = db()->query(TOPIC_SELECT . " WHERE t.review_status = 'approved' ORDER BY t.reviewed_at DESC LIMIT 6")->fetchAll();
-    render('home', ['stats' => archive_stats(), 'recent' => $recent, 'show' => $show, 'tree' => $show ? hierarchy_tree() : []], 'Home');
+    render('home', ['stats' => archive_stats(viewer_level($u)), 'recent' => $recent, 'show' => $show, 'tree' => $show ? hierarchy_tree() : []], 'Home');
 }
 
 function page_register(): never
@@ -44,13 +48,14 @@ function page_register(): never
     if (is_post()) {
         csrf_check();
         throttle_or_abort('register:' . client_ip(), 5, 3600);
-        $form = ['name' => post_str('name', 150), 'email' => strtolower(post_str('email', 190)), 'department_id' => post_int('department_id')];
+        $form = ['name' => post_str('name', 150), 'email' => strtolower(post_str('email', 190)), 'department_id' => post_int('department_id'), 'level' => post_str('level', 10)];
         $pw = (string) ($_POST['password'] ?? '');
         $dept = $form['department_id'] ? dept_context($form['department_id']) : null;
         $err = null;
         if (mb_strlen($form['name']) < 3) $err = 'Enter your full name.';
         elseif (!filter_var($form['email'], FILTER_VALIDATE_EMAIL)) $err = 'Enter a valid email address.';
         elseif (!$dept) $err = 'Choose your institution, faculty and department.';
+        elseif (!in_array($form['level'], levels_for_dept($dept['did']), true)) $err = 'Choose the level you are studying at.';
         elseif ($pw !== ($_POST['password2'] ?? '')) $err = 'The two passwords do not match.';
         else $err = password_problem($pw, $form['email']);
         if (!$err) {
@@ -61,8 +66,8 @@ function page_register(): never
         }
         if (!$err) {
             try {
-                db()->prepare("INSERT INTO users (email, name, password_hash, role, institution_id, department_id) VALUES (?,?,?,'student',?,?)")
-                    ->execute([$form['email'], $form['name'], hash_password($pw), $dept['iid'], $dept['did']]);
+                db()->prepare("INSERT INTO users (email, name, password_hash, role, institution_id, department_id, level) VALUES (?,?,?,'student',?,?,?)")
+                    ->execute([$form['email'], $form['name'], hash_password($pw), $dept['iid'], $dept['did'], $form['level']]);
                 $id = (int) db()->lastInsertId();
                 audit('register', "user:$id", null, $id);
                 establish_session($id);
@@ -165,6 +170,7 @@ function page_search(): never
     foreach (['institution', 'faculty', 'department', 'year'] as $k) if (!empty($_GET[$k]) && ctype_digit((string) $_GET[$k])) $f[$k] = (int) $_GET[$k];
     if (in_array($_GET['work_status'] ?? '', ['ongoing', 'completed'], true)) $f['work_status'] = $_GET['work_status'];
     if (isset(LEVELS[$_GET['level'] ?? ''])) $f['level'] = $_GET['level'];
+    if ($lvl = viewer_level($u)) $f['level'] = $lvl;   // students are confined to their own level, whatever the URL says
     $q = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 200);
     $page = max(1, (int) ($_GET['page'] ?? 1));
     $per = 10;
@@ -184,7 +190,7 @@ function page_search(): never
         $res = archive_list($f, $page, $per);
         $terms = [];
     }
-    render('search', ['res' => $res, 'q' => $q, 'f' => $f, 'page' => $page, 'tree' => hierarchy_tree(), 'terms' => $terms, 'semantic' => $semantic,
+    render('search', ['confined' => viewer_level($u), 'res' => $res, 'q' => $q, 'f' => $f, 'page' => $page, 'tree' => hierarchy_tree(), 'terms' => $terms, 'semantic' => $semantic,
         'secs' => microtime(true) - $t0, 'links' => paginate_links($page, $res['pages'], $f + ['q' => $q])], $q !== '' ? $q : 'Search');
 }
 
@@ -194,7 +200,7 @@ function api_suggest(): never
     if (!$u && !config()['app']['public_index']) json_out(['suggestions' => []], 401);
     throttle_or_abort('suggest:' . ($u['id'] ?? client_ip()), 600, 3600);
     $q = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 100);
-    json_out(['suggestions' => mb_strlen($q) >= 2 ? array_map(static fn($r) => ['id' => (int) $r['id'], 'title' => $r['title']], archive_suggest($q)) : []]);
+    json_out(['suggestions' => mb_strlen($q) >= 2 ? array_map(static fn($r) => ['id' => (int) $r['id'], 'title' => $r['title']], archive_suggest($q, 6, viewer_level($u))) : []]);
 }
 
 function page_topic(int $id): never
@@ -204,7 +210,7 @@ function page_topic(int $id): never
     if (!$t || !topic_visible_to($u, $t)) abort(404);
     $ctx = ['did' => (int) $t['department_id'], 'fid' => (int) $t['fid'], 'iid' => (int) $t['iid']];
     $reviewer = $u && can_review($u, $t);
-    $similar = sim_rank($t, topic_candidates(sim_doc($t), $ctx, 'institution', $reviewer ? ['approved', 'pending'] : ['approved'], $id), 6, 0.3);
+    $similar = sim_rank($t, topic_candidates(sim_doc($t), $ctx, 'institution', $reviewer ? ['approved', 'pending'] : ['approved'], $id, [], $t['level']), 6, 0.3);
     render('topic', ['t' => $t, 'similar' => $similar, 'reviewer' => $reviewer, 'owner' => $u && (int) $t['submitted_by'] === (int) $u['id'],
         'canDownload' => $u && can_download($u, $t)], $t['title']);
 }
@@ -226,6 +232,7 @@ function read_topic_form(array $u): array
 /** Levels this user can still register: their institution's levels minus the ones where they already hold a live project. */
 function free_levels(array $u): array
 {
+    if ($u['role'] === 'student') return ($u['level'] && !slot_holder((int) $u['id'], $u['level'])) ? [$u['level']] : [];   // students register at their own level only
     $all = $u['institution_id'] ? levels_for_type(institution_type_of_user($u)) : array_keys(LEVELS);
     return array_values(array_filter($all, static fn($lv) => !slot_holder((int) $u['id'], $lv)));
 }
@@ -235,7 +242,7 @@ function page_submit(): never
     $u = require_login();
     $free = free_levels($u);
     if (!$free && !is_post()) {
-        flash('info', 'You already have a project at every level your institution offers. Withdraw a pending one if you want to change it.');
+        flash('info', 'You already have a project at your level. Withdraw a pending one if you want to change it.');
         redirect('/my');
     }
     $want = in_array($_GET['level'] ?? '', $free, true) ? $_GET['level'] : ($free[0] ?? '');
@@ -247,6 +254,7 @@ function page_submit(): never
         csrf_check();
         throttle_or_abort('submit:' . $u['id'], 10, 3600);
         $form = read_topic_form($u);
+        if ($u['role'] === 'student') $form['level'] = (string) $u['level'];   // students register at their own level only
         $err = null;
         if (!$form['department_id'] || !dept_allowed($u, $form['department_id'])) $err = 'Choose a department in your institution.';
         elseif (!in_array($form['level'], levels_for_dept($form['department_id']), true)) $err = 'Choose a level your institution offers.';
@@ -256,12 +264,16 @@ function page_submit(): never
         if (!$err) {
             $chk = topic_check($form, $form['department_id'], 'institution', deep_allowed((int) $u['id']));   // AI-assisted on every real submission (cost-capped)
             $top = $chk['approved'][0] ?? null;
+            $own = own_earlier_match($form, (int) $u['id'], $form['level']);
+            if ($own && !$top) $top = $own;               // reuse the explanation flow for "this is your own earlier project"
             if ($chk['exact']) {
                 audit('submit_blocked_exact', 'topic:' . $chk['exact']['id'], $form['title']);
                 $err = 'A topic with the same title already exists in this department.';
             } elseif ($top && $top['band'] === 'high' && $form['similarity_note'] === '') {
                 $needNote = true;
-                $err = 'This is very close to “' . $top['title'] . '”. Explain below how your topic is different, or change it.';
+                $err = $own && $top['id'] === $own['id']
+                    ? 'This is very close to your own ' . level_short($own['level']) . ' project “' . $top['title'] . '”. Explain below how this project goes further, or choose a different topic.'
+                    : 'This is very close to “' . $top['title'] . '”. Explain below how your topic is different, or change it.';
             } elseif ($top && $top['band'] === 'high' && mb_strlen($form['similarity_note']) < 40) {
                 $needNote = true;
                 $err = 'Please explain in a bit more detail (at least 40 characters) how your topic differs.';
@@ -298,6 +310,7 @@ function api_check(): never
     $scope = in_array($j['scope'] ?? '', ['department', 'faculty', 'institution', 'all'], true) ? $j['scope'] : 'institution';
     $wantDeep = !empty($j['deep']) && llm_enabled();
     $deep = $wantDeep && deep_allowed((int) $u['id']);
+    $q['level'] = viewer_level($u) ?? (isset(LEVELS[$j['level'] ?? '']) ? $j['level'] : null);
     $r = topic_check($q, $dept, $scope, $deep);
     json_out(['matches' => array_map('match_public', $r['approved']), 'pending_conflict' => $r['pending_conflict'], 'ai' => $r['ai'], 'ai_limited' => $wantDeep && !$deep,
         'exact' => $r['exact'] ? ['title' => $r['exact']['title']] : null]);
@@ -407,7 +420,7 @@ function page_review_topic(int $id): never
     if (!$t || !can_review($u, $t)) abort(404);
     $ctx = ['did' => (int) $t['department_id'], 'fid' => (int) $t['fid'], 'iid' => (int) $t['iid']];
     $extra = llm_expand($t) ?? [];
-    $similar = sim_rank($t, topic_candidates(sim_doc($t), $ctx, 'all', ['approved', 'pending'], $id, $extra), 10, $extra ? 0.03 : 0.25);
+    $similar = sim_rank($t, topic_candidates(sim_doc($t), $ctx, 'all', ['approved', 'pending'], $id, $extra, $t['level']), 10, $extra ? 0.03 : 0.25);
     if ($similar && ($verdicts = llm_judge($t, $similar))) $similar = llm_apply($similar, $verdicts);
     $similar = array_slice(array_filter($similar, static fn($m) => $m['score'] >= 0.25), 0, 8);
     $self = (int) $t['submitted_by'] === (int) $u['id'];
@@ -491,7 +504,7 @@ function page_admin_users(): never
     if (is_post()) {
         csrf_check();
         $id = post_int('user_id');
-        $err = $id ? user_update($u, $id, post_str('role', 20), post_int('department_id'), isset($_POST['active'])) : 'Unknown user.';
+        $err = $id ? user_update($u, $id, post_str('role', 20), post_int('department_id'), isset($_POST['active']), post_str('level', 10) ?: null) : 'Unknown user.';
         flash($err ? 'error' : 'success', $err ?: 'User updated.');
         redirect('/admin/users');
     }

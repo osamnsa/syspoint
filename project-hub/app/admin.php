@@ -36,14 +36,14 @@ function users_in_scope(array $admin, string $q = ''): array
     $p = [];
     if ($admin['role'] === 'inst_admin') { $w .= ' AND u.institution_id = ?'; $p[] = $admin['institution_id']; }
     if ($q !== '') { $w .= ' AND (u.email LIKE ? OR u.name LIKE ?)'; $like = '%' . addcslashes($q, '%_\\') . '%'; array_push($p, $like, $like); }
-    $st = db()->prepare("SELECT u.id, u.email, u.name, u.role, u.active, u.totp_enabled, u.last_login_at, i.name iname, d.name dname
+    $st = db()->prepare("SELECT u.id, u.email, u.name, u.role, u.level, u.active, u.totp_enabled, u.last_login_at, i.name iname, d.name dname
         FROM users u LEFT JOIN institutions i ON i.id = u.institution_id LEFT JOIN departments d ON d.id = u.department_id $w ORDER BY u.created_at DESC LIMIT 200");
     $st->execute($p);
     return $st->fetchAll();
 }
 
 /** Returns an error string or null on success. Enforces who may grant which role. */
-function user_update(array $admin, int $targetId, string $role, ?int $deptId, bool $active): ?string
+function user_update(array $admin, int $targetId, string $role, ?int $deptId, bool $active, ?string $level = null): ?string
 {
     if (!in_array($admin['role'], ['inst_admin', 'super_admin'], true)) return 'You cannot manage users.';   // defence in depth: never rely on the route alone
     $st = db()->prepare('SELECT * FROM users WHERE id = ?');
@@ -67,8 +67,16 @@ function user_update(array $admin, int $targetId, string $role, ?int $deptId, bo
     if ($role === 'reviewer' && !$deptId && !$t['department_id']) return 'A reviewer needs a department.';
     if ($role === 'inst_admin' && !$instId) return 'An institution admin needs an institution.';
 
-    db()->prepare('UPDATE users SET role = ?, department_id = ?, institution_id = ?, active = ? WHERE id = ?')
-        ->execute([$role, $deptId ?: $t['department_id'], $instId, $active ? 1 : 0, $targetId]);
-    audit('user_updated', "user:$targetId", "role=$role active=" . (int) $active);
+    // Students carry a level; it must be one their institution offers. Other roles have none.
+    $newLevel = null;
+    if ($role === 'student') {
+        $newLevel = ($level !== null && $level !== '') ? $level : $t['level'];
+        $inst = $instId ? $instId : null;
+        $type = $inst ? db()->query('SELECT type FROM institutions WHERE id = ' . (int) $inst)->fetchColumn() : null;
+        if ($newLevel !== null && $type && !in_array($newLevel, levels_for_type((string) $type), true)) return 'That level is not offered by this institution.';
+    }
+    db()->prepare('UPDATE users SET role = ?, department_id = ?, institution_id = ?, level = ?, active = ? WHERE id = ?')
+        ->execute([$role, $deptId ?: $t['department_id'], $instId, $newLevel, $active ? 1 : 0, $targetId]);
+    audit('user_updated', "user:$targetId", "role=$role level=" . ($newLevel ?? '-') . ' active=' . (int) $active);
     return null;
 }

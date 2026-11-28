@@ -74,7 +74,15 @@
     };
     const faculties = () => (tree.find(i => String(i.id) === sel.inst.value) || { faculties: [] }).faculties;
     const depts = () => (faculties().find(f => String(f.id) === sel.fac.value) || { departments: [] }).departments;
-    sel.inst.onchange = () => { fill(sel.fac, faculties(), 'Select…'); sel.fac.onchange(); };
+    const levelSel = $('[data-level-select]', box.closest('form') || document);
+    const setLevels = () => {
+      if (!levelSel) return;
+      const inst = tree.find(i => String(i.id) === sel.inst.value);
+      const keep = levelSel.value || levelSel.dataset.selectedLevel || '';
+      levelSel.replaceChildren(el('option', { value: '' }, inst ? 'Choose your level' : 'Choose your institution first'), ...(inst ? inst.levels : []).map(l => el('option', { value: l.code }, l.label)));
+      if ([...levelSel.options].some(o => o.value === keep)) levelSel.value = keep;
+    };
+    sel.inst.onchange = () => { fill(sel.fac, faculties(), 'Select…'); setLevels(); sel.fac.onchange(); };
     sel.fac.onchange = () => { fill(sel.dep, depts(), 'Select…'); sel.dep.dispatchEvent(new Event('change', { bubbles: true })); };
     fill(sel.inst, tree, 'Select…');
     const want = box.dataset.selected;

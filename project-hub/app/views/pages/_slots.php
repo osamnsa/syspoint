@@ -2,7 +2,7 @@
 <div class="slots">
 <?php foreach ($slots as $lv => $sl): $t = $sl['topic']; ?>
   <article class="card slot <?= $t ? 'is-' . e($t['review_status']) : 'is-empty' ?>">
-    <div class="slot-head"><span class="lvl"><?= e(level_short($lv)) ?> project</span>
+    <div class="slot-head"><span class="lvl"><?= e(level_short($lv)) ?> project<?= empty($sl['current']) ? ' · earlier level' : '' ?></span>
       <?php if (!$t): ?><span class="badge">Not started</span><?php else: ?><?= badge($t['review_status']) ?><?php endif; ?></div>
 
     <?php if (!$t): ?>
@@ -22,7 +22,7 @@
     <?php else: /* rejected */ ?>
       <a class="title" href="<?= e(url('/topic/' . $t['id'])) ?>"><?= e($t['title']) ?></a>
       <p class="notice err small"><strong><?= e(REJECT_CATEGORIES[$t['reject_category'] ?? 'other'] ?? 'Not indexed') ?>.</strong> <?= e($t['review_note'] ?? '') ?></p>
-      <p class="actions"><a class="btn" href="<?= e(url('/ideas?level=' . $lv)) ?>">Find a fresh topic</a> <a class="btn ghost" href="<?= e(url('/submit?level=' . $lv)) ?>">Submit a new topic</a></p>
+      <?php if (!empty($sl['current'])): ?><p class="actions"><a class="btn" href="<?= e(url('/ideas?level=' . $lv)) ?>">Find a fresh topic</a> <a class="btn ghost" href="<?= e(url('/submit?level=' . $lv)) ?>">Submit a new topic</a></p><?php endif; ?>
     <?php endif; ?>
   </article>
 <?php endforeach; ?>
