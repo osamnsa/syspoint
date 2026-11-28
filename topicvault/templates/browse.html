@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block title %}Browse{% endblock %}{% block body %}
+<h1>Browse &amp; search</h1>
+<form class="card row" method="get"><div style="flex:1;min-width:200px"><label>Search</label><input name="q" value="{{ q }}" style="width:100%"></div>
+<div><label>Status</label><select name="status"><option value="">Any</option><option value="ongoing" {{ 'selected' if args.status=='ongoing' }}>Ongoing</option><option value="completed" {{ 'selected' if args.status=='completed' }}>Completed</option></select></div>
+<div><label>Year</label><input name="year" type="number" value="{{ args.year or '' }}" style="width:90px"></div>
+{% for k in ['institution','faculty','department'] %}{% if args.get(k) %}<input type="hidden" name="{{ k }}" value="{{ args[k] }}">{% endif %}{% endfor %}
+<button class="primary">Go</button></form>
+{% for p in rows %}<div class="card"><a href="{{ url_for('project', pid=p.id) }}"><strong>{{ p.title }}</strong></a>
+<div class="muted">{{ p.author }} · {{ p.dname }}, {{ p.fname }}, {{ p.iname }} {% if p.year %}· {{ p.year }}{% endif %} {% if p.level %}· {{ p.level }}{% endif %}
+<span class="tag {{ p.status }}">{{ p.status }}</span>{% if p.file_path %}<span class="tag">📎 file</span>{% endif %}</div></div>
+{% else %}<div class="card muted">Nothing found.</div>{% endfor %}{% endblock %}

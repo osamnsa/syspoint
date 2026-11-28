@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block body %}
+<h1>Find out what's been done before you pick a topic.</h1>
+<p class="muted">{{ stats.total }} project topic{{ '' if stats.total==1 else 's' }} archived · {{ stats.done or 0 }} with full work uploaded.</p>
+<form class="card row" action="{{ url_for('browse') }}"><div style="flex:1"><label>Search by idea, not just words</label>
+<input name="q" style="width:100%" placeholder="e.g. online student attendance system"></div><button class="primary">Search</button></form>
+<h2>Browse by institution</h2>
+{% for i in tree %}<div class="card"><strong><a href="{{ url_for('browse', institution=i.id) }}">{{ i.name }}</a></strong>
+{% for f in i.faculties.values() %}<details><summary>{{ f.name }}</summary><ul class="t">
+{% for d in f.departments %}<li><a href="{{ url_for('browse', department=d.id) }}">{{ d.name }}</a> <span class="muted">({{ d.n }})</span></li>{% endfor %}</ul></details>{% endfor %}</div>
+{% else %}<div class="card muted">No institutions yet.{% if user and user.role=='admin' %} <a href="{{ url_for('structure') }}">Add one</a>.{% elif not user %} Sign up first: the first account becomes the admin.{% endif %}</div>{% endfor %}
+{% if recent %}<h2>Recently added</h2>{% for p in recent %}<div class="card"><a href="{{ url_for('project', pid=p.id) }}"><strong>{{ p.title }}</strong></a>
+<div class="muted">{{ p.author }} · {{ p.dname }}, {{ p.iname }} {% if p.year %}· {{ p.year }}{% endif %} <span class="tag {{ p.status }}">{{ p.status }}</span></div></div>{% endfor %}{% endif %}
+{% endblock %}

@@ -1,0 +1,31 @@
+{% extends "base.html" %}{% from "_hier.html" import hier %}{% block title %}Register a topic{% endblock %}{% block body %}
+<h1>Register a project topic</h1>
+<p class="muted">As you type, TopicVault checks whether the same idea (or the same words) has been done before.</p>
+<form method="post" enctype="multipart/form-data" id="f"><input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="card">{{ hier(tree, form.get('department_id')) }}
+<label>Topic / title</label><input name="title" id="title" style="width:100%" required value="{{ form.get('title','') }}">
+<label>Abstract / short description</label><textarea name="abstract" id="abstract">{{ form.get('abstract','') }}</textarea>
+<label>Keywords (comma separated)</label><input name="keywords" id="keywords" style="width:100%" value="{{ form.get('keywords','') }}">
+<label>Check against</label><select id="scope"><option value="department">My department</option><option value="faculty">My faculty</option><option value="institution" selected>Whole institution</option></select></div>
+<div id="check" class="card" hidden></div>
+{% if force %}<div class="card"><label>This is very close to an existing topic. How is yours different?</label><textarea name="override_note" required></textarea></div>{% endif %}
+<div class="card"><div class="grid"><div><label>Author</label><input name="author" required value="{{ form.get('author','') }}"></div>
+<div><label>Supervisor</label><input name="supervisor" value="{{ form.get('supervisor','') }}"></div>
+<div><label>Year</label><input name="year" type="number" value="{{ form.get('year','') }}"></div>
+<div><label>Level</label><select name="level">{% for l in ['ND','HND','BSc','PGD','MSc','PhD'] %}<option {{ 'selected' if form.get('level')==l }}>{{ l }}</option>{% endfor %}</select></div>
+<div><label>Status</label><select name="status"><option value="ongoing">Ongoing</option><option value="completed">Completed</option></select></div></div>
+<label>Finished project work (optional, PDF/DOC/DOCX, max 25 MB)</label><input type="file" name="file" accept=".pdf,.doc,.docx"></div>
+<button class="primary">Register topic</button></form>
+<script>
+const $=id=>document.getElementById(id),box=$('check');let t;
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function run(){const dep=$('h-dep').value;if(!dep||$('title').value.trim().length<5){box.hidden=true;return}
+ const r=await fetch('{{ url_for("api_check") }}',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF':'{{ csrf }}'},
+  body:JSON.stringify({department_id:dep,scope:$('scope').value,title:$('title').value,abstract:$('abstract').value,keywords:$('keywords').value})});
+ const m=(await r.json()).matches;box.hidden=false;
+ box.innerHTML=m.length?'<h2>⚠️ Similar work already exists</h2>'+m.map(x=>`<div class="match ${x.level}"><a href="/projects/${x.id}" target="_blank"><strong>${esc(x.title)}</strong></a> <span class="tag ${x.level}">${x.level}</span>
+ <div class="muted">${esc(x.author)} · ${esc(x.dname)}, ${esc(x.iname)} ${x.year?'· '+x.year:''}</div>
+ <div class="muted">Same words <span class="meter"><i style="width:${x.wording*100}%"></i></span> ${Math.round(x.wording*100)}% &nbsp; Same meaning <span class="meter"><i style="width:${x.meaning*100}%"></i></span> ${Math.round(x.meaning*100)}%</div></div>`).join(''):'<strong style="color:var(--ok)">✓ No similar topics found.</strong>'}
+for(const id of ['title','abstract','keywords'])$(id).addEventListener('input',()=>{clearTimeout(t);t=setTimeout(run,400)});
+$('scope').onchange=run;$('h-dep').addEventListener('change',run);
+</script>{% endblock %}
