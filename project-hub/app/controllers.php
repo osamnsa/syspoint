@@ -213,7 +213,7 @@ function page_topic(int $id): never
     $reviewer = $u && can_review($u, $t);
     $similar = sim_rank($t, topic_candidates(sim_doc($t), $ctx, 'institution', $reviewer ? ['approved', 'pending'] : ['approved'], $id, [], $t['level']), 6, 0.3);
     render('topic', ['otherLevel' => $u && viewer_level($u) !== null && viewer_level($u) !== $t['level'] && (int) $t['submitted_by'] !== (int) $u['id'], 't' => $t, 'similar' => $similar, 'reviewer' => $reviewer, 'owner' => $u && (int) $t['submitted_by'] === (int) $u['id'],
-        'canDownload' => $u && can_download($u, $t)], $t['title']);
+        'canOpenFile' => $u && can_open_file($u, $t)], $t['title']);
 }
 
 // ---------- submitting ----------
@@ -378,13 +378,13 @@ function do_upload(int $id): never
     redirect("/topic/$id");
 }
 
-function do_download(int $id): never
+function do_open_file(int $id): never
 {
     $u = require_login();
     $t = topic_get($id);
-    if (!$t || !can_download($u, $t) || !is_file(storage_path((string) $t['file_key']))) abort(404);
-    throttle_or_abort('download:' . $u['id'], 60, 3600);
-    audit('file_downloaded', "topic:$id");
+    if (!$t || !can_open_file($u, $t) || !is_file(storage_path((string) $t['file_key']))) abort(404);
+    throttle_or_abort('file:' . $u['id'], 60, 3600);
+    audit('file_opened', "topic:$id");
     $name = str_replace(['"', "\r", "\n"], '', (string) $t['file_name']);
     header('Content-Type: application/octet-stream');
     header('Content-Disposition: attachment; filename="' . $name . '"; filename*=UTF-8\'\'' . rawurlencode($name));

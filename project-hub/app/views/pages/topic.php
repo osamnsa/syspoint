@@ -13,16 +13,20 @@
 <?php if ($t['review_status'] === 'approved'): ?>
 <section class="card"><h2>Finished work</h2>
   <?php if ($t['file_key']): ?>
-    <p><?= badge_file($t['file_status']) ?> <span class="muted"><?= e($t['file_name']) ?> · <?= number_format($t['file_size'] / 1048576, 1) ?> MB</span></p>
-    <?php if ($t['file_status'] === 'rejected' && $t['file_review_note']): ?><p class="notice err"><?= e($t['file_review_note']) ?></p><?php endif; ?>
-    <?php if ($canDownload): ?><a class="btn" href="<?= e(url('/topic/' . $t['id'] . '/download')) ?>">Download</a>
-    <?php elseif ($t['file_status'] === 'approved'): ?><p class="muted"><?= !empty($otherLevel) ? 'You can read this ' . e(level_short($t['level'])) . ' topic, but the full work is available only to ' . e(level_short($t['level'])) . ' students.' : 'Downloads are limited to members of ' . e($t['iname']) . '.' ?></p><?php endif; ?>
-  <?php else: ?><p class="muted">No finished work has been uploaded yet.</p><?php endif; ?>
+    <p><?= badge_file($t['file_status']) ?></p>
+    <?php if ($owner || $reviewer): ?>
+      <p class="muted small"><?= e($t['file_name']) ?> · <?= number_format($t['file_size'] / 1048576, 1) ?> MB</p>
+      <?php if ($t['file_status'] === 'rejected' && $t['file_review_note']): ?><p class="notice err"><?= e($t['file_review_note']) ?></p><?php endif; ?>
+      <?php if ($canOpenFile): ?><a class="btn ghost" href="<?= e(url('/topic/' . $t['id'] . '/file')) ?>"><?= $owner ? 'Download my file' : 'Open file to check' ?></a><?php endif; ?>
+    <?php elseif ($t['file_status'] === 'approved'): ?>
+      <p class="muted">The finished work is archived with this topic. Only the author and reviewers can open it. Everyone else reads the abstract here.</p>
+    <?php endif; ?>
+  <?php else: ?><p class="muted">No finished work has been archived yet.</p><?php endif; ?>
   <?php if ($owner || $reviewer): ?>
   <form method="post" action="<?= e(url('/topic/' . $t['id'] . '/upload')) ?>" enctype="multipart/form-data" class="uploader"><?= csrf_field() ?>
     <label><?= $t['file_key'] ? 'Replace the file' : 'Upload the finished work' ?> (PDF, DOC or DOCX, up to <?= intdiv(config()['app']['max_upload'], 1048576) ?> MB)
       <input type="file" name="file" accept=".pdf,.doc,.docx" required></label>
-    <button class="btn" data-confirm="Upload this file? It will be checked by a reviewer before others can download it." data-confirm-button="Upload">Upload</button>
+    <button class="btn" data-confirm="Upload this file? A reviewer will check it before it is archived." data-confirm-button="Upload">Upload</button>
   </form><?php endif; ?>
 </section>
 <?php endif; ?>

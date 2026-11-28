@@ -5,7 +5,7 @@
   <div class="tile ok"><b><?= (int) $t['indexed'] ?></b><span>indexed (<?= (int) round($t['indexed'] / $total * 100) ?>%)</span></div>
   <div class="tile hot"><b><?= (int) $t['pending'] ?></b><span>pending indexing</span></div>
   <div class="tile <?= (int) $t['rejected'] ? 'bad' : '' ?>"><b><?= (int) $t['rejected'] ?></b><span>not indexed</span></div>
-  <div class="tile"><b><?= (int) $t['files'] ?></b><span>full works available<?= (int) $t['files_pending'] ? ' · ' . (int) $t['files_pending'] . ' being checked' : '' ?></span></div>
+  <div class="tile"><b><?= (int) $t['files'] ?></b><span>finished works archived<?= (int) $t['files_pending'] ? ' · ' . (int) $t['files_pending'] . ' being checked' : '' ?></span></div>
 </section>
 <div class="cols even">
   <div><h2>Why topics were not indexed</h2><div class="card">

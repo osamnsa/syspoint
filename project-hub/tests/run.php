@@ -111,10 +111,11 @@ ok(preg_match('/^[a-f0-9]{32}$/', $meta['key']) === 1 && is_file(storage_path($m
 file_attach($id1, $meta);
 $t = topic_get($id1);
 ok(file_duplicate_of($meta['sha'], 999) !== null && file_duplicate_of($meta['sha'], $id1) === null, 'identical file detected on another topic');
-ok(!can_download($stuB, $t) && !can_download($stu2, $t) && can_download($stu, $t) && can_download($rev, $t), 'pending file: only owner/reviewers');
+ok(!can_open_file($stuB, $t) && !can_open_file($stu2, $t) && can_open_file($stu, $t) && can_open_file($rev, $t), 'pending file: only the author and reviewers can open it');
 file_decide($id1, 'approve', '', $rev);
 $t = topic_get($id1);
-ok(can_download($stu2, $t) && !can_download($stuB, $t) && can_download($sup, $t), 'approved file: same institution + super admin, not other institution');
+ok(!can_open_file($stu2, $t) && !can_open_file($stuB, $t) && can_open_file($stu, $t) && can_open_file($rev, $t) && can_open_file($adm, $t) && can_open_file($sup, $t) && !can_open_file($revB, $t),
+    'archived file: STILL only the author and reviewers in scope. No colleague, same-level or other-institution student can open it');
 same($t['work_status'], 'completed', 'file approval marks work completed');
 
 
@@ -164,7 +165,7 @@ same([count(archive_suggest('attendance', 6, 'OND')), count(archive_suggest('att
 ok(!in_array($hndTopic, array_column(archive_search('attendance system', ['level' => 'OND'])['rows'], 'id'), true) && in_array($hndTopic, array_column(archive_search('attendance system', ['level' => 'HND'])['rows'], 'id'), true), 'search is confined to the level');
 db()->prepare("UPDATE topics SET file_key = 'abc', file_status = 'approved', file_name = 'x.pdf' WHERE id = ?")->execute([$hndTopic]);
 $hndT = topic_get($hndTopic);
-ok(cross_level_allowed($ondS) && !can_download($ondS, $hndT) && can_download($hndS, $hndT) && can_download($sup, $hndT), 'even with cross-level search ON, an OND student cannot DOWNLOAD HND work');
+ok(cross_level_allowed($ondS) && !can_open_file($ondS, $hndT) && can_open_file($hndS, $hndT) && can_open_file($sup, $hndT), 'even with cross-level search ON, an OND student cannot open HND work');
 ok(own_earlier_match(['title' => 'Online Student Attendance Systems for Lectures', 'abstract' => 'recording attendance of students in lectures using a web portal', 'keywords' => 'attendance'], (int) $stu['id'], 'MASTERS') !== null, 'a student\'s own earlier-level project is caught if resubmitted at the next level');
 same(own_earlier_match(['title' => 'Online Student Attendance Systems for Lectures', 'abstract' => '', 'keywords' => ''], (int) $stu2['id'], 'MASTERS'), null, '...but only against their OWN projects');
 same(user_update($adm, (int) $s3['id'], 'student', null, true, 'HND'), 'That level is not offered by this institution.', 'admin cannot set a level the institution does not offer');

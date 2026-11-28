@@ -16,6 +16,6 @@
 </div>
 <?php foreach ($tree as $i): ?><div class="card"><strong><?= e($i['name']) ?></strong> <span class="muted small"><?= e(INSTITUTION_TYPES[$i['type']]['label']) ?></span>
   <form method="post" class="policy" data-confirm="Save this setting for <?= e($i['name']) ?>?" data-confirm-button="Save"><?= csrf_field() ?><input type="hidden" name="kind" value="policy"><input type="hidden" name="institution_id" value="<?= (int) $i['id'] ?>">
-    <label class="check"><input type="checkbox" name="cross_level_search" <?= $i['cross_level'] ? 'checked' : '' ?>> Students may opt in to searching and reading topics at other levels (downloads stay at their own level)</label>
+    <label class="check"><input type="checkbox" name="cross_level_search" <?= $i['cross_level'] ? 'checked' : '' ?>> Students may opt in to searching and reading topics at other levels (read-only)</label>
     <button class="btn ghost small">Save</button></form>
   <?php foreach ($i['faculties'] as $f): ?><div class="indent"><?= e($f['name']) ?><div class="muted small indent"><?= e(implode(' · ', array_column($f['departments'], 'name'))) ?></div></div><?php endforeach; ?></div><?php endforeach; ?>

@@ -33,7 +33,7 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   await anon.goto(BASE + '/browse');
   ok(/\/login/.test(anon.url()), '/browse requires login');
   ok((await anon.goto(BASE + '/review')).url().includes('/login'), '/review requires login');
-  ok((await anon.request.get(BASE + '/topic/1/download')).url().includes('/login'), 'download requires login');
+  ok((await anon.request.get(BASE + '/topic/1/file')).url().includes('/login'), 'opening a stored file requires login');
   const csrf = await anon.request.post(BASE + '/login', { form: { email: 'a@b.c', password: 'x' } });
   ok(csrf.status() === 400, 'POST without CSRF token rejected');
   ok((await anon.request.get(BASE + '/app/config.php')).status() === 404, 'app code not served');
@@ -136,7 +136,7 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   ok(await b.locator('textarea[name=similarity_note]').count() === 1, 'very close topic requires an explanation');
   await b.screenshot({ path: OUT + '/5-explain.png' });
 
-  // ---- A uploads finished work; reviewer approves; B downloads ----
+  // ---- A uploads finished work; reviewer archives it; only A and reviewers can ever open it ----
   await a.goto(BASE + '/topic/1');
   await a.setInputFiles('input[type=file]', pdf);
   await a.click('.uploader button'); await swal(a);
@@ -149,8 +149,14 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   await rv.goto(BASE + '/review/1');
   await rv.click('button[value=approve] >> nth=-1'); await swal(rv); await rv.waitForURL('**/review');
   await b.goto(BASE + '/topic/1');
-  const [dl] = await Promise.all([b.waitForEvent('download'), b.click('a:has-text("Download")')]);
-  ok(dl.suggestedFilename() === 'work.pdf', 'colleague downloads approved work');
+  ok(await b.locator('a:has-text("Download")').count() === 0 && await b.locator('a[href$="/file"]').count() === 0, 'a colleague (same department and level) is offered NO download of someone else\'s project');
+  ok(/Only the author and reviewers can open it/.test(await b.textContent('main')) && /Finished work archived/.test(await b.textContent('main')), 'they just see that the work is archived, and read the abstract online');
+  ok((await b.request.get(BASE + '/topic/1/file')).status() === 404, 'and asking for the file directly is refused');
+  await a.goto(BASE + '/topic/1');
+  const [dl] = await Promise.all([a.waitForEvent('download'), a.click('a:has-text("Download my file")')]);
+  ok(dl.suggestedFilename() === 'work.pdf', 'the author can download their own file');
+  await rv.goto(BASE + '/topic/1');
+  ok(await rv.locator('a:has-text("Open file to check")').count() === 1, 'a reviewer can open it to check');
   await b.screenshot({ path: OUT + '/6-topic.png', fullPage: true });
 
   // ---- the search engine ----
@@ -202,7 +208,7 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   ok(await ms.locator('.result').count() === 1 && /Undergraduate/.test(await ms.textContent('.result .lvlchip')), 'All levels: the Undergraduate topic is found, labelled with its level');
   await ms.screenshot({ path: OUT + '/8b-search-all-levels.png', fullPage: true });
   await ms.click('.result a.rtitle');
-  ok(/outside your own level/.test(await ms.textContent('main')) && await ms.locator('a:has-text("Download")').count() === 0 && /available only to Undergraduate students/.test(await ms.textContent('main')), 'an other-level topic can be read for reference but its full work cannot be downloaded');
+  ok(/outside your own level/.test(await ms.textContent('main')) && await ms.locator('a:has-text("Download")').count() === 0 && /Only the author and reviewers can open it/.test(await ms.textContent('main')), 'an other-level topic can be read (abstract) but the work cannot be opened');
   ok((await ms.request.get(BASE + '/api/suggest?q=online+att')).ok() && (await (await ms.request.get(BASE + '/api/suggest?q=online+att')).json()).suggestions.length === 0, 'type-ahead never suggests another level\'s topics');
   // ...yet he is free to write on a similar topic at his own level
   await ms.goto(BASE + '/submit');

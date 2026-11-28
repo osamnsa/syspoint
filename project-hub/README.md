@@ -24,7 +24,7 @@ What a student can register depends on the institution type (set when the instit
 | Polytechnic | OND, HND |
 | College of Education | NCE |
 
-**A student chooses their level at sign-up and, by default, is confined to it.** They only see, search, get suggestions for, open and download
+**A student chooses their level at sign-up and, by default, is confined to it.** They only see, search, get suggestions for and open
 topics at that level, and they register their project at that level. The dashboard shows one project card. Staff (reviewers and
 admins) see every level. A student can hold only one live (pending or approved) project at a level, enforced by a unique key in the
 database so a double-click or two tabs cannot create two. A topic that is not indexed lets the student submit a new one; a pending one
@@ -32,8 +32,8 @@ can be withdrawn.
 
 **Optional "All levels" search.** Students can opt in per search (a toggle on the results page, or a checkbox on the home search)
 to search, and read the title, abstract, level and year of, topics at every level; results from other levels are labelled with their
-level. This is for reference and literature review. It is deliberately **read-only**: the full finished work can still only be
-downloaded at the student's own level, and duplicate checks, "fresh ideas" and registration all stay within the student's level.
+level. This is for reference and literature review. It is deliberately **read-only**: abstracts are read online, and duplicate checks, "fresh ideas" and registration all stay within the
+student's level.
 An institution admin can switch the whole feature off for their institution (**Admin > Structure**), in which case students stay
 confined and the URL parameter is ignored.
 
@@ -48,7 +48,11 @@ institution admin under **Users**. An admin can only set a level the institution
 ## How a topic gets in
 1. A student registers a topic for a free level. While typing, it is checked against the archive for **same words** and **same meaning**.
 2. A reviewer indexes it (or declines it with a category and a reason). Nothing pending or declined is ever visible to other students.
-3. After indexing, the student uploads the finished work (PDF/DOC/DOCX). A reviewer approves the file before anyone can download it.
+3. After indexing, the student uploads the finished work (PDF/DOC/DOCX) so it is **archived** with the topic. A reviewer checks the file first.
+
+**There are no downloads of other people's projects.** The archive exists so students can read abstracts online and see what has been done.
+The stored file can be opened only by its author and by the reviewers/admins responsible for it. Everyone else just sees that finished
+work is archived.
 
 ## Fresh topic ideas
 Students who need a topic use **Find a fresh topic**: Claude proposes ideas for their department and level, then *every* idea is
@@ -84,10 +88,10 @@ departments, and promote reviewers under **Users**.
 - Sessions: HttpOnly, SameSite=Strict, Secure on HTTPS, 30-minute idle and 8-hour absolute timeout, bound to the browser's user agent.
 - CSRF token on every POST (forms and the JSON check API). All SQL is prepared; all output is escaped.
 - Strict CSP (`script-src 'self'; style-src 'self'`, no inline script/style), `X-Frame-Options: DENY`, `nosniff`, `no-store`, HSTS on HTTPS.
-- Uploads: extension + real MIME type + magic bytes (+ DOCX structure) checked; stored outside the web root under random names with 0640 permissions; served only through an authorised PHP download as an attachment; SHA-256 recorded.
-- Authorisation is checked in the data layer, not only the routes (reviewers see only their department, admins only their institution, downloads only within the institution unless enabled).
-- 2FA (TOTP) with replay protection; secrets encrypted at rest (libsodium). Audit log of logins, submissions, decisions, uploads, downloads and role changes (admin → **Audit**).
-- Rate limits on search, duplicate checks, submissions, uploads, downloads and sign-ups.
+- Uploads: extension + real MIME type + magic bytes (+ DOCX structure) checked; stored outside the web root under random names with 0640 permissions; opened only through an authorised PHP route, and only by the author and the reviewers/admins in scope, as an attachment; SHA-256 recorded (an identical file already in the archive is refused).
+- Authorisation is checked in the data layer, not only the routes (reviewers see only their department, admins only their institution, a stored file only by its author and responsible reviewers).
+- 2FA (TOTP) with replay protection; secrets encrypted at rest (libsodium). Audit log of logins, submissions, decisions, uploads, file opens and role changes (admin → **Audit**).
+- Rate limits on search, duplicate checks, submissions, uploads, file opens and sign-ups.
 - Reviewers cannot decide their own submissions. No admin can be created through the website.
 - `PUBLIC_INDEX=0` by default: nothing in the archive is visible without an account.
 
@@ -98,7 +102,7 @@ departments, and promote reviewers under **Users**.
     SECRET=$(php tests/e2e/seed.php)
     php -S 127.0.0.1:18780 tests/mock_anthropic.php &                         # stand-in for the Claude API
     ANTHROPIC_API_KEY=test-key ANTHROPIC_BASE_URL=http://127.0.0.1:18780 php -S 127.0.0.1:8099 -t public bin/dev-router.php &
-    SECRET=$SECRET node tests/e2e/e2e.cjs                                    # 61 UI/security checks
+    SECRET=$SECRET node tests/e2e/e2e.cjs                                    # 65 UI/security checks
 
 ## Not built yet (worth doing before going wide)
 The AI checks are tested against a mock of the Messages API, not yet against the live API with a real key.

@@ -27,7 +27,6 @@ function config(): array
             'trust_proxy' => $get('TRUST_PROXY', '0') === '1',
             'debug' => $get('APP_DEBUG', '0') === '1',
             'public_index' => $get('PUBLIC_INDEX', '0') === '1',           // browse topics without logging in
-            'cross_institution_downloads' => $get('CROSS_INSTITUTION_DOWNLOADS', '0') === '1',
             'storage' => $get('STORAGE_DIR', dirname(__DIR__) . '/storage/uploads'),
             'max_upload' => (int) $get('MAX_UPLOAD_MB', '25') * 1024 * 1024,
         ],

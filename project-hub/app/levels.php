@@ -60,7 +60,7 @@ function slot_message(string $level, array $holder): string
         . ($holder['review_status'] === 'pending' ? '. Withdraw the pending one first if you want to change it.' : '.');
 }
 
-/** Does this student's institution let them search and read topics at other levels? (Downloads never cross levels.) */
+/** Does this student's institution let them search and read topics at other levels? (Nobody downloads other students' projects at all.) */
 function cross_level_allowed(?array $u): bool
 {
     if (!$u || !$u['institution_id']) return true;

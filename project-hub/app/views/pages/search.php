@@ -30,7 +30,7 @@
   <a class="rtitle" href="<?= e(url('/topic/' . $t['id'])) ?>"><?= highlight($t['title'], $terms) ?></a>
   <?php if ($t['abstract']): ?><p class="snip"><?= highlight(snippet($t['abstract'], $terms), $terms) ?></p><?php endif; ?>
   <div class="meta muted small"><?= e($t['author']) ?><?= $t['year'] ? ' · ' . (int) $t['year'] : '' ?> · <span class="lvlchip<?= ($user && $user['level'] === $t['level']) ? '' : ' other' ?>"><?= e(level_short($t['level'])) ?></span>
-    <?= badge($t['work_status']) ?><?php if ($t['file_status'] === 'approved'): ?> <span class="badge b-file">📎 Full work</span><?php endif; ?></div>
+    <?= badge($t['work_status']) ?><?php if ($t['file_status'] === 'approved'): ?> <span class="badge b-file">Work archived</span><?php endif; ?></div>
 </article>
 <?php endforeach; ?>
 

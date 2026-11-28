@@ -76,7 +76,7 @@ function badge(string $status): string
 
 function badge_file(string $status): string
 {
-    $labels = ['none' => 'No file yet', 'pending' => 'Work being checked', 'approved' => 'Full work available', 'rejected' => 'File rejected'];
+    $labels = ['none' => 'No file yet', 'pending' => 'Work being checked', 'approved' => 'Finished work archived', 'rejected' => 'File rejected'];
     return '<span class="badge b-' . e($status) . '">' . e($labels[$status] ?? $status) . '</span>';
 }
 

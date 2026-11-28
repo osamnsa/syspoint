@@ -44,7 +44,7 @@ function time_ago(?string $ts): string
 function action_label(string $a): string
 {
     return ['topic_submitted' => 'submitted a topic for indexing', 'topic_approved' => 'indexed a topic', 'topic_rejected' => 'declined to index a topic', 'ideas_generated' => 'asked for topic ideas', 'file_uploaded' => 'uploaded finished work',
-        'file_approved' => 'approved a file', 'file_rejected' => 'rejected a file', 'file_downloaded' => 'downloaded a file', 'user_updated' => 'changed a user', 'register' => 'joined',
+        'file_approved' => 'approved a file', 'file_rejected' => 'rejected a file', 'file_opened' => 'opened a stored file', 'user_updated' => 'changed a user', 'register' => 'joined',
         'topic_deleted' => 'deleted a topic', 'submit_blocked_exact' => 'tried an exact duplicate', 'upload_blocked_duplicate' => 'tried a duplicate file', 'denied' => 'was refused access',
         'login_failed' => 'failed to log in', '2fa_failed' => 'entered a wrong 2FA code', '2fa_enabled' => 'turned on 2FA', 'admin_created_cli' => 'was made an admin', 'login_locked' => 'was locked out'][$a] ?? str_replace('_', ' ', $a);
 }

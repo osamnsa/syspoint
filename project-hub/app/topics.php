@@ -315,14 +315,14 @@ function file_duplicate_of(string $sha, int $exceptTopicId): ?array
     return $st->fetch() ?: null;
 }
 
-function can_download(array $u, array $t): bool
+/**
+ * Who may open a stored project file: ONLY its author and the reviewers/admins who have to check it.
+ * The archive is for reading abstracts online. Nobody downloads other students' projects.
+ */
+function can_open_file(array $u, array $t): bool
 {
-    if ($t['file_status'] !== 'approved' && !($t['file_key'] && (can_review($u, $t) || (int) $t['submitted_by'] === (int) $u['id']))) return false;
     if (!$t['file_key']) return false;
-    $lvl = viewer_level($u);                       // a student can only download work at their own level (or their own work)
-    if ($lvl !== null && $lvl !== $t['level'] && (int) $t['submitted_by'] !== (int) $u['id']) return false;
-    if ($u['role'] === 'super_admin' || (int) $t['submitted_by'] === (int) $u['id']) return true;
-    return config()['app']['cross_institution_downloads'] || (int) $u['institution_id'] === (int) $t['iid'];
+    return (int) $t['submitted_by'] === (int) $u['id'] || can_review($u, $t);
 }
 
 function topic_delete(array $t): void
