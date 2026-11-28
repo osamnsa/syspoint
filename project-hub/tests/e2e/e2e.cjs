@@ -42,7 +42,8 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   const a = await newCtx();
   await a.goto(BASE + '/register');
   await a.fill('[name=name]', 'Ada Student'); await a.fill('[name=email]', 'ada@unn.test');
-  ok((await a.locator('[data-h=dep] option').count()) === 3, 'cascading selects filled (single institution/faculty auto-picked)');
+  await a.selectOption('[data-h=inst]', { label: 'University of Nigeria' }); await a.selectOption('[data-h=fac]', { label: 'Faculty of Engineering' });
+  ok((await a.locator('[data-h=dep] option').count()) === 3, 'cascading selects: institution > faculty > department');
   await a.selectOption('[data-h=dep]', { label: 'Computer Science' });
   await a.fill('[name=password]', 'password123'); await a.fill('[name=password2]', 'password123');
   await a.click('button.btn');
@@ -53,10 +54,10 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   await a.click('button.btn');
   await a.waitForSelector('.swal2-toast');
   ok(a.url() === BASE + '/', 'registered and logged in (toast shown)');
-  ok((await a.textContent('main')).includes('Check my idea') && (await a.textContent('main')).includes('Get started'), 'student dashboard: idea box + get-started');
-  await a.fill('#idea', 'Online pupil attendance register'); await a.click('form.idea .btn');
-  await a.waitForURL('**/submit?title=*');
-  ok((await a.inputValue('#title')) === 'Online pupil attendance register', 'dashboard idea box prefills the submit form');
+  ok(await a.locator('.bigsearch input[name=q]').count() === 1, 'home is a search engine: big search box first');
+  const slotText = (await a.textContent('.slots')).replace(/\s+/g, ' ');
+  ok(await a.locator('.slot').count() === 3 && /Undergraduate project/.test(slotText) && /Master's project/.test(slotText) && /Doctorate project/.test(slotText), 'university student sees exactly three project slots (UG, Master\'s, Doctorate)');
+  ok(!/Check my idea/.test(await a.textContent('main')), 'no "add more submissions" controls on the dashboard');
   await a.goto(BASE + '/');
   await a.screenshot({ path: OUT + '/1-dashboard-student.png', fullPage: true });
 
@@ -67,20 +68,24 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   await a.fill('#keywords', 'attendance, web portal');
   await a.waitForSelector('#check:not([hidden])');
   ok((await a.textContent('#check')).includes('Nothing similar'), 'live check: nothing similar in an empty archive');
-  await a.click('#submit-form button.btn'); await swal(a);
+  ok(await a.locator('select[name=level] option').count() === 3, 'level choices are the university levels');
+  await a.click('#submit-form button[data-confirm-button="Submit"]'); await swal(a);
   await a.waitForURL('**/my');
-  ok((await a.textContent('main')).includes('Awaiting review'), 'topic is pending review');
+  ok((await a.textContent('.slot.is-pending')).includes('Pending indexing'), 'the Undergraduate slot is now pending indexing');
+  await a.goto(BASE + '/submit');
+  ok(await a.locator('select[name=level] option').count() === 2 && !(await a.locator('select[name=level]').innerHTML()).includes('value="UG"'), 'the used level is no longer offered (one project per level)');
   await a.screenshot({ path: OUT + '/2-my.png' });
 
   // ---- student B (same dept) cannot see pending topic of A ----
   const b = await newCtx();
   await b.goto(BASE + '/register');
   await b.fill('[name=name]', 'Bola Student'); await b.fill('[name=email]', 'bola@unn.test');
+  await b.selectOption('[data-h=inst]', { label: 'University of Nigeria' }); await b.selectOption('[data-h=fac]', { label: 'Faculty of Engineering' });
   await b.selectOption('[data-h=dep]', { label: 'Computer Science' });
   await b.fill('[name=password]', 'Another-pass-77'); await b.fill('[name=password2]', 'Another-pass-77');
   await b.click('button.btn'); await b.waitForSelector('.swal2-toast');
-  await b.goto(BASE + '/browse?q=attendance');
-  ok((await b.textContent('main')).includes('0 results'), 'pending topic invisible in the archive');
+  await b.goto(BASE + '/search?q=attendance');
+  ok((await b.textContent('main')).includes('Nothing in the archive matches'), 'pending topic is not in the search index');
   ok((await b.request.get(BASE + '/topic/1')).status() === 404, 'pending topic page 404 for another student');
   await b.goto(BASE + '/review'); ok((await b.textContent('main')).includes('not have access'), 'student cannot open /review');
 
@@ -94,15 +99,16 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   ok(rv.url().includes('/login/2fa'), 'wrong 2FA code refused');
   await rv.fill('[name=code]', code()); await rv.click('button.btn');
   await rv.waitForURL(BASE + '/');
-  ok(/1\s*topic waiting for your review/.test((await rv.textContent('.tile.hot')).replace(/\s+/g, ' ')), 'reviewer dashboard shows queue count');
+  ok(/1\s*topic to review/.test((await rv.textContent('.tile.hot')).replace(/\s+/g, ' ')), 'reviewer dashboard shows queue count');
   await rv.screenshot({ path: OUT + '/1b-dashboard-reviewer.png', fullPage: true });
   await rv.goto(BASE + '/review');
   ok((await rv.textContent('main')).includes('Online Student Attendance'), 'reviewer sees pending topic');
   await rv.click('a.title'); 
   await rv.screenshot({ path: OUT + '/3-review.png' });
   await rv.click('button[value=reject]');
-  await rv.waitForSelector('.swal2-textarea'); await rv.fill('.swal2-textarea', 'short'); await rv.click('.swal2-confirm');
-  ok((await rv.textContent('.swal2-validation-message')).includes('10 characters'), 'reject requires a reason (SweetAlert validation)');
+  await rv.waitForSelector('#rej-cat'); await rv.fill('.swal2-textarea', 'short'); await rv.click('.swal2-confirm');
+  ok((await rv.textContent('.swal2-validation-message')).includes('10 characters'), 'declining to index needs a reason (SweetAlert validation)');
+  ok(await rv.locator('#rej-cat option').count() === 4, 'rejection reasons come as categories');
   await rv.click('.swal2-cancel'); await rv.waitForSelector('.swal2-container', { state: 'detached' });
   await rv.click('button[value=approve]'); await swal(rv);
   await rv.waitForURL('**/review');
@@ -117,12 +123,12 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   ok(/Same meaning/.test(panel) && /Online Student Attendance/.test(panel), 'live check finds same idea in different words');
   await b.screenshot({ path: OUT + '/4-duplicate-check.png' });
   await b.fill('#title', 'Design and Implementation of an Online Student Attendance System');
-  await b.click('#submit-form button.btn'); await swal(b);
+  await b.click('#submit-form button[data-confirm-button="Submit"]'); await swal(b);
   await b.waitForSelector('.swal2-icon-error');
   ok(/same title already exists/.test(await b.textContent('.swal2-html-container')), 'exact duplicate title blocked');
   await b.click('.swal2-confirm');
   await b.fill('#title', 'Design and Implementation of Online Student Attendance Systems for Lectures');
-  await b.click('#submit-form button.btn'); await swal(b);
+  await b.click('#submit-form button[data-confirm-button="Submit"]'); await swal(b);
   await b.waitForSelector('.swal2-icon-error'); await b.click('.swal2-confirm');
   ok(await b.locator('textarea[name=similarity_note]').count() === 1, 'very close topic requires an explanation');
   await b.screenshot({ path: OUT + '/5-explain.png' });
@@ -132,7 +138,7 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   await a.setInputFiles('input[type=file]', pdf);
   await a.click('.uploader button'); await swal(a);
   await a.waitForSelector('.swal2-toast');
-  ok((await a.textContent('main')).includes('Awaiting review'), 'upload pending review');
+  ok((await a.textContent('main')).includes('Work being checked'), 'upload pending review');
   await a.setInputFiles('input[type=file]', '' + require('path').join(__dirname, '../../app/config.php') + '');
   await a.click('.uploader button'); await swal(a); await a.waitForSelector('.swal2-icon-error');
   ok(/Only PDF/.test(await a.textContent('.swal2-html-container')), '.php upload refused');
@@ -144,13 +150,58 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   ok(dl.suggestedFilename() === 'work.pdf', 'colleague downloads approved work');
   await b.screenshot({ path: OUT + '/6-topic.png', fullPage: true });
 
+  // ---- the search engine ----
+  const sr = await newCtx();
+  await sr.goto(BASE + '/login'); await sr.fill('[name=email]', 'bola@unn.test'); await sr.fill('[name=password]', 'Another-pass-77'); await sr.click('button.btn');
+  await sr.waitForURL(BASE + '/');
+  await sr.fill('.bigsearch input[name=q]', 'online att');
+  await sr.waitForSelector('#suggest-list li');
+  ok((await sr.textContent('#suggest-list')).includes('Online Student Attendance'), 'type-ahead suggests indexed titles as you type');
+  await sr.keyboard.press('ArrowDown');
+  ok((await sr.getAttribute('#suggest-list li', 'aria-selected')) === 'true', 'suggestions are keyboard navigable (aria-selected)');
+  await sr.fill('.bigsearch input[name=q]', 'attendance system'); await sr.click('.bigsearch .btn');
+  await sr.waitForURL('**/search?q=*');
+  ok(await sr.locator('.result mark').count() > 0 && /About 1 result/.test(await sr.textContent('.stats-line')), 'results page: highlighted matches and result count');
+  await sr.screenshot({ path: OUT + '/8-search-results.png', fullPage: true });
+  await sr.goto(BASE + '/search?q=zebra+husbandry+robotics&year=1999');
+  ok((await sr.textContent('.empty-state')).includes('fresh idea'), 'no results: suggests it may be a fresh idea');
+
+  // ---- fresh ideas (AI mocked) ----
+  await a.goto(BASE + '/ideas?level=MASTERS');
+  await a.fill('#idea-interests', 'farming'); await a.click('#idea-go');
+  await a.waitForSelector('.idea-card', { timeout: 60000 });
+  const cards = await a.locator('.idea-card').count();
+  ok(cards >= 2 && !(await a.textContent('#idea-out')).includes('Fingerprint'), 'fresh ideas shown; the one already in the archive was filtered out');
+  ok((await a.textContent('#idea-out')).includes('Not in the archive'), 'each idea is marked as checked against the archive');
+  await a.screenshot({ path: OUT + '/9-ideas.png', fullPage: true });
+  await a.click('.idea-card a.btn >> nth=0');
+  await a.waitForURL('**/submit?*');
+  ok((await a.inputValue('select[name=level]')) === 'MASTERS' && (await a.inputValue('#title')).length > 10, '"Use this idea" prefills the submit form for that level');
+
+  // ---- polytechnic and college of education students get their own level sets ----
+  for (const [email, inst, fac, dep, expected] of [['poly@yaba.test', 'Yaba Polytechnic', 'School of Engineering', 'Electrical Engineering', ['OND', 'HND']], ['nce@fce.test', 'FCE Oyo', 'School of Arts', 'English', ['NCE']]]) {
+    const x = await newCtx();
+    await x.goto(BASE + '/register');
+    await x.fill('[name=name]', 'Test Student'); await x.fill('[name=email]', email);
+    await x.selectOption('[data-h=inst]', { label: inst }); await x.selectOption('[data-h=fac]', { label: fac }); await x.selectOption('[data-h=dep]', { label: dep });
+    await x.fill('[name=password]', 'Tricky-pass-2026'); await x.fill('[name=password2]', 'Tricky-pass-2026'); await x.click('button.btn');
+    await x.waitForSelector('.swal2-toast');
+    const labels = (await x.locator('.slot .lvl').allTextContents()).map(t => t.replace(/ project/i, '').trim());
+    ok(JSON.stringify(labels) === JSON.stringify(expected), `${inst}: slots are ${expected.join(' + ')}`);
+    if (email.startsWith('poly')) await x.screenshot({ path: OUT + '/1e-dashboard-polytechnic.png', fullPage: true });
+  }
+
   // ---- institution admin dashboard ----
   const ad = await newCtx();
   await ad.goto(BASE + '/login'); await ad.fill('[name=email]', 'admin@unn.test'); await ad.fill('[name=password]', 'Admin-pass-1234'); await ad.click('button.btn');
   await ad.waitForURL('**/login/2fa'); await ad.fill('[name=code]', code()); await ad.click('button.btn'); await ad.waitForURL(BASE + '/');
   const adm = await ad.textContent('main');
-  ok(adm.includes('Departments') && adm.includes('Recent activity') && adm.includes('approved a topic'), 'admin dashboard: departments table + activity feed');
+  ok(adm.includes('Index coverage') && adm.includes('indexed') && adm.includes('pending'), 'admin dashboard: index coverage tiles');
   await ad.screenshot({ path: OUT + '/1c-dashboard-admin.png', fullPage: true });
+  await ad.goto(BASE + '/admin/index');
+  const cov = await ad.textContent('main');
+  ok(cov.includes('Why topics were not indexed') && cov.includes('Indexed per month') && cov.includes('By department') && cov.includes('Computer Science'), 'index coverage report');
+  await ad.screenshot({ path: OUT + '/1d-index-coverage.png', fullPage: true });
 
   // ---- 2FA setup page, audit ----
   await a.goto(BASE + '/account/2fa'); await a.screenshot({ path: OUT + '/7-2fa.png' });

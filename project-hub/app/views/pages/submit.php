@@ -1,5 +1,5 @@
-<h1>Submit a project topic</h1>
-<p class="muted">Your topic is checked against the archive as you type. It joins the archive only after a reviewer approves it.</p>
+<h1>Register your project topic</h1>
+<p class="muted">Your topic is checked against the archive as you type. It is indexed, and appears in search, only after a reviewer approves it. You can have one project per level.</p>
 <form method="post" id="submit-form"><?= csrf_field() ?>
   <section class="card">
     <?php $selectedDept = $form['department_id'] ?? null; require dirname(__DIR__) . '/_hier.php'; ?>
@@ -17,7 +17,7 @@
     <label>Author<input name="author" required maxlength="150" value="<?= e($form['author'] ?? '') ?>"></label>
     <label>Supervisor<input name="supervisor" maxlength="150" value="<?= e($form['supervisor'] ?? '') ?>"></label>
     <label>Year<input name="year" type="number" min="1980" max="<?= (int) date('Y') + 1 ?>" value="<?= e((string) ($form['year'] ?? '')) ?>"></label>
-    <label>Level<select name="level"><?php foreach ($levels as $l): ?><option <?= ($form['level'] ?? '') === $l ? 'selected' : '' ?>><?= e($l) ?></option><?php endforeach; ?></select></label>
+    <label>Level<select name="level" required><?php foreach ($levels as $l): ?><option value="<?= e($l) ?>" <?= ($form['level'] ?? '') === $l ? 'selected' : '' ?>><?= e(level_label($l)) ?></option><?php endforeach; ?></select></label>
     <label>Project status<select name="work_status"><option value="ongoing">Ongoing</option><option value="completed" <?= ($form['work_status'] ?? '') === 'completed' ? 'selected' : '' ?>>Already completed</option></select></label>
   </div></section>
   <button class="btn" data-confirm="Submit this topic for review?" data-confirm-button="Submit">Submit for review</button>

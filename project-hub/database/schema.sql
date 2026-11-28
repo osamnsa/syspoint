@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS institutions (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(190) NOT NULL UNIQUE,
   short_name VARCHAR(30) NULL,
+  type ENUM('university','polytechnic','college_of_education') NOT NULL DEFAULT 'university' COMMENT 'decides which project levels students may register',
   email_domain VARCHAR(120) NULL COMMENT 'if set, only emails at this domain may register for this institution',
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -56,10 +57,11 @@ CREATE TABLE IF NOT EXISTS topics (
   author VARCHAR(150) NOT NULL,
   supervisor VARCHAR(150) NULL,
   year SMALLINT UNSIGNED NULL,
-  level VARCHAR(10) NULL,
+  level ENUM('UG','MASTERS','PHD','OND','HND','NCE') NOT NULL,
   fingerprint CHAR(40) NOT NULL COMMENT 'sha1 of sorted stemmed title tokens: instant exact-duplicate check',
   review_status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
   review_note VARCHAR(1000) NULL,
+  reject_category ENUM('duplicate','unclear','level','other') NULL,
   reviewed_by INT UNSIGNED NULL,
   reviewed_at DATETIME NULL,
   similarity_note VARCHAR(1000) NULL COMMENT 'student explanation when submitted despite a close match',
@@ -74,6 +76,10 @@ CREATE TABLE IF NOT EXISTS topics (
   file_review_note VARCHAR(1000) NULL,
   submitted_by INT UNSIGNED NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  -- One live project per student per level: pending or approved rows claim the slot, rejected rows release it.
+  -- Enforced by the database itself so two simultaneous submissions cannot both succeed.
+  slot_key VARCHAR(40) GENERATED ALWAYS AS (IF(review_status = 'rejected', NULL, CONCAT(submitted_by, ':', level))) STORED,
+  UNIQUE KEY u_slot (slot_key),
   KEY k_dept_status (department_id, review_status),
   KEY k_fp (fingerprint),
   KEY k_sha (file_sha256),

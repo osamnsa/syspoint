@@ -50,9 +50,9 @@ ok(password_problem('short1') !== null && password_problem('password123') !== nu
 
 echo "hierarchy, roles, scoping\n";
 $pdo = db();
-$pdo->exec("INSERT INTO institutions (id,name,email_domain) VALUES (1,'Uni A','a.edu'),(2,'Uni B',NULL)");
-$pdo->exec("INSERT INTO faculties (id,institution_id,name) VALUES (1,1,'Eng'),(2,2,'Sci')");
-$pdo->exec("INSERT INTO departments (id,faculty_id,name) VALUES (1,1,'CS'),(2,1,'Civil'),(3,2,'Physics')");
+$pdo->exec("INSERT INTO institutions (id,name,type,email_domain) VALUES (1,'Uni A','university','a.edu'),(2,'Poly B','polytechnic',NULL),(3,'College C','college_of_education',NULL)");
+$pdo->exec("INSERT INTO faculties (id,institution_id,name) VALUES (1,1,'Eng'),(2,2,'Sci'),(3,3,'Edu')");
+$pdo->exec("INSERT INTO departments (id,faculty_id,name) VALUES (1,1,'CS'),(2,1,'Civil'),(3,2,'Physics'),(4,3,'Arts Education')");
 $mk = fn(string $email, string $role, ?int $inst, ?int $dept) => (function () use ($pdo, $email, $role, $inst, $dept) {
     $pdo->prepare('INSERT INTO users (email,name,password_hash,role,institution_id,department_id) VALUES (?,?,?,?,?,?)')->execute([$email, $email, hash_password('x'), $role, $inst, $dept]);
     return $pdo->query('SELECT * FROM users WHERE id = ' . $pdo->lastInsertId())->fetch();
@@ -63,7 +63,7 @@ $adm = $mk('adm@a.edu', 'inst_admin', 1, null); $sup = $mk('sup@x.edu', 'super_a
 $stuB = $mk('stu@b.edu', 'student', 2, 3);
 
 $form = fn(string $title, int $dept = 1) => ['department_id' => $dept, 'title' => $title, 'abstract' => 'A system for recording attendance of students in lectures using a web portal.',
-    'keywords' => 'attendance', 'author' => 'X', 'supervisor' => '', 'year' => 2025, 'level' => 'BSc', 'work_status' => 'ongoing', 'similarity_note' => ''];
+    'keywords' => 'attendance', 'author' => 'X', 'supervisor' => '', 'year' => 2025, 'level' => 'UG', 'work_status' => 'ongoing', 'similarity_note' => ''];
 $id1 = topic_create($form('Online Student Attendance System'), (int) $stu['id'], null);
 $chk = topic_check($form('Web based pupil attendance register'), 1);
 same($chk['approved'], [], 'pending topics are NOT shown to other students');
@@ -117,6 +117,46 @@ $t = topic_get($id1);
 ok(can_download($stu2, $t) && !can_download($stuB, $t) && can_download($sup, $t), 'approved file: same institution + super admin, not other institution');
 same($t['work_status'], 'completed', 'file approval marks work completed');
 
+
+echo "levels and one-project-per-level slots\n";
+same([levels_for_type('polytechnic'), levels_for_type('university'), levels_for_type('college_of_education')],
+    [['OND', 'HND'], ['UG', 'MASTERS', 'PHD'], ['NCE']], 'polytechnic OND+HND, university UG+Master+PhD, college of education NCE only');
+same([levels_for_dept(1), levels_for_dept(3), levels_for_dept(4)], [['UG', 'MASTERS', 'PHD'], ['OND', 'HND'], ['NCE']], 'a department inherits its institution type\'s levels');
+ok(slot_holder((int) $stu['id'], 'UG')['id'] === $id1 && slot_holder((int) $stu['id'], 'MASTERS') === null, 'student holds the UG slot, MASTERS is free');
+same(free_levels($stu), ['MASTERS', 'PHD'], 'free levels exclude the one already held');
+same(free_levels($stuB), ['OND', 'HND'], 'polytechnic student sees OND and HND');
+$dupe = false;
+try { topic_create($form('Another undergraduate topic that should be refused'), (int) $stu['id'], null); } catch (PDOException $e) { $dupe = $e->getCode() === '23000'; }
+ok($dupe, 'DATABASE refuses a 2nd UG project for the same student (race-proof)');
+$m = topic_create(['level' => 'MASTERS'] + $form('A master\'s level project on attendance analytics'), (int) $stu['id'], null);
+ok($m > 0, 'a different level is allowed');
+$h = slot_holder((int) $stu['id'], 'UG');
+ok(str_contains(slot_message('UG', $h), 'only one project per level'), 'slot message is explanatory');
+$r1 = topic_create($form('First attempt at a topic about water quality sensors'), (int) $stu2['id'], null);
+topic_decide($r1, 'reject', 'Too vague, please narrow it down', $rev, 'unclear');
+same(slot_holder((int) $stu2['id'], 'UG'), null, 'a rejected topic frees the level');
+$r2 = topic_create($form('Second attempt: water quality sensors for boreholes'), (int) $stu2['id'], null);
+ok($r2 > $r1, 'student can submit again after a rejection');
+$sl = student_slots($stu2);
+same([array_keys($sl), $sl['UG']['topic']['id']], [['UG', 'MASTERS', 'PHD'], $r2], 'dashboard slot shows the live topic, not the rejected one');
+same(topic_get($r1)['reject_category'], 'unclear', 'rejection category recorded');
+$s3 = $mk('s3@a.edu', 'student', 1, 1);
+$t3 = topic_create($form('Third unrelated topic on poultry feed formulation'), (int) $s3['id'], null);
+topic_decide($t3, 'reject', 'Not for this level at all', $rev, 'bogus');
+same(topic_get($t3)['reject_category'], null, 'an unknown rejection category is not stored');
+
+echo "search engine and index coverage\n";
+$rows = archive_search('attendance register', [], false)['rows'];
+ok(in_array($id1, array_column($rows, 'id'), true) && !in_array($r2, array_column($rows, 'id'), true), 'search returns indexed topics only, never pending ones');
+same(highlight('<b>Online</b> Attendance & more', ['attend']), '&lt;b&gt;Online&lt;/b&gt; <mark>Attendance</mark> &amp; more', 'highlighting escapes HTML first, then marks');
+ok(str_contains(snippet(str_repeat('lorem ipsum ', 40) . 'attendance register here ' . str_repeat('dolor ', 40), ['attendance']), 'attendance'), 'snippet is centred on the match');
+ok(in_array($id1, array_column(archive_suggest('onl att'), 'id'), true), 'type-ahead finds a title from word starts');
+same(archive_suggest('"; DROP TABLE topics; --'), [], 'type-ahead input cannot inject operators');
+same(archive_list(['level' => 'UG'], 1)['total'], 1, 'level filter works');
+$cov = index_coverage($adm);
+ok((int) $cov['totals']['indexed'] >= 1 && (int) $cov['totals']['rejected'] >= 1 && $cov['reasons'][0]['cat'] === 'unclear', 'index coverage: totals and reasons');
+ok(count($cov['depts']) >= 2, 'index coverage: per-department rows');
+
 echo "llm (against a mock of the Messages API)\n";
 $srv = proc_open([PHP_BINARY, '-S', '127.0.0.1:18777', __DIR__ . '/mock_anthropic.php'], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes, null, ['MOCK_LOG' => $mockLog] + getenv());
 for ($i = 0; $i < 40 && !@fsockopen('127.0.0.1', 18777); $i++) usleep(100000);
@@ -147,6 +187,25 @@ same([$kept[0]['band'], $kept[0]['score']], ['high', 0.8], 'LLM verdict can neve
 same(deep_allowed(777) && deep_allowed(777), true, 'deep-check budget allows normal use');
 for ($i = 0; $i < 30; $i++) throttle_hit('deep:888');
 same(deep_allowed(888), false, 'deep-check budget caps at 30/hour');
+
+$sem = archive_search('taking roll at the start of lessons', [], true);
+$loc = archive_search('taking roll at the start of lessons', [], false);
+ok($sem['semantic'] === true && in_array($id1, array_column($sem['rows'], 'id'), true) && !in_array($id1, array_column($loc['rows'], 'id'), true), 'semantic search finds the topic by meaning; plain search does not');
+
+echo "fresh ideas\n";
+$before = count($logged());
+$gen = ideas_generate($stu, 'UG', 'farming, solar');
+$after = $logged();
+ok($gen !== null && count($gen['ideas']) === 3, 'three fresh ideas survive (got ' . count($gen['ideas'] ?? []) . ')');
+ok(!preg_grep('/attendance/i', array_column($gen['ideas'], 'title')), 'the idea that already exists in the archive is discarded');
+ok($gen['dropped'] >= 1 && $gen['checked'] >= 1, 'reports how many were discarded and how many topics were checked');
+same(count($after) - $before, 2, 'too few survived, so a second round was requested');
+ok(str_contains(end($after)['messages'][0]['content'], 'Online Student Attendance System'), 'round two is told which directions are taken');
+ok(str_contains($after[$before]['system'], 'final-year undergraduate project') && str_contains($after[$before]['system'], 'CS'), 'prompt carries the level and the department');
+ok(!str_contains(json_encode($after), $stu['email']), 'student identity not sent');
+same(ideas_generate($stu, 'NOPE', ''), null, 'unknown level refused');
+for ($i = 0; $i < 10; $i++) throttle_hit('ideas:999');
+same(ideas_allowed(999), false, 'idea budget caps at 10/hour');
 proc_terminate($srv);
 
 echo "\n$pass passed, $fail failed\n";

@@ -25,14 +25,23 @@
   /* ---- confirmations, rejection reasons, double-submit guard ---- */
   document.addEventListener('submit', async ev => {
     const form = ev.target, sub = ev.submitter;
-    if (form.dataset.passed) return;                                    // already confirmed: let it through
+    if (ev.defaultPrevented || form.dataset.passed) return;             // handled elsewhere, or already confirmed
     const needsReason = sub && sub.hasAttribute('data-needs-reason');
     const msg = (sub && sub.dataset.confirm) || form.dataset.confirm;
     if (!needsReason && !msg) return lock(form);
     ev.preventDefault();
 
     let res;
-    if (needsReason) {
+    if (needsReason && sub.dataset.categories) {
+      const cats = JSON.parse(sub.dataset.categories);
+      const sel = el('select', { id: 'rej-cat', class: 'swal2-select', 'aria-label': 'Reason category' }, ...Object.entries(cats).map(([k, v]) => el('option', { value: k }, v)));
+      const ta = el('textarea', { id: 'rej-note', class: 'swal2-textarea', maxlength: 1000, 'aria-label': 'Explanation', placeholder: 'Tell the student what to change' });
+      res = await Swal.fire({
+        title: 'Why not index this topic?', text: 'The student will see this.', html: el('div', {}, sel, ta), showCancelButton: true, confirmButtonText: 'Do not index', customClass: { confirmButton: 'swal-danger' },
+        preConfirm: () => { if (ta.value.trim().length < 10) { Swal.showValidationMessage('Please give at least 10 characters.'); return false; } return { cat: sel.value, note: ta.value.trim() }; },
+      });
+      if (res.isConfirmed) { form.elements.note.value = res.value.note; form.elements.category.value = res.value.cat; }
+    } else if (needsReason) {
       res = await Swal.fire({
         title: 'Reason for rejecting', text: 'The student will see this.', input: 'textarea', inputAttributes: { maxlength: 1000, 'aria-label': 'Reason' },
         inputValidator: v => ((v || '').trim().length < 10 ? 'Please give at least 10 characters.' : undefined),
@@ -124,6 +133,87 @@
     if (deepBtn) deepBtn.addEventListener('click', async () => {
       deepBtn.disabled = true; const old = deepBtn.textContent; deepBtn.textContent = 'Checking…';
       await run(false, true); deepBtn.textContent = old; deepBtn.disabled = false;
+    });
+  }
+
+  /* ---- search type-ahead (combobox) ---- */
+  $$('form[data-suggest]').forEach(form => {
+    const input = $('input[name=q]', form), list = $('.suggest', form);
+    let timer, ctl, items = [], active = -1;
+    const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); active = -1; input.removeAttribute('aria-activedescendant'); };
+    const mark = i => {
+      active = i;
+      $$('li', list).forEach((li, n) => li.setAttribute('aria-selected', n === i ? 'true' : 'false'));
+      i >= 0 ? input.setAttribute('aria-activedescendant', 'sg-' + i) : input.removeAttribute('aria-activedescendant');
+    };
+    const open = rows => {
+      items = rows;
+      list.replaceChildren(...rows.map((r, i) => {
+        const li = el('li', { id: 'sg-' + i, role: 'option', 'aria-selected': 'false' }, r.title);
+        li.addEventListener('mousedown', e => { e.preventDefault(); location.href = form.dataset.topic + r.id; });
+        return li;
+      }));
+      list.hidden = !rows.length; input.setAttribute('aria-expanded', rows.length ? 'true' : 'false'); active = -1;
+    };
+    input.addEventListener('input', () => {
+      clearTimeout(timer);
+      const q = input.value.trim();
+      if (q.length < 2) return close();
+      timer = setTimeout(async () => {
+        ctl?.abort(); ctl = new AbortController();
+        try {
+          const r = await fetch(form.dataset.suggest + '?q=' + encodeURIComponent(q), { signal: ctl.signal, credentials: 'same-origin' });
+          if (r.ok) open((await r.json()).suggestions);
+        } catch { /* aborted or offline: no suggestions */ }
+      }, 150);
+    });
+    input.addEventListener('keydown', e => {
+      if (list.hidden) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); mark((active + 1) % items.length); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); mark((active - 1 + items.length) % items.length); }
+      else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); location.href = form.dataset.topic + items[active].id; }
+      else if (e.key === 'Escape') close();
+    });
+    input.addEventListener('blur', () => setTimeout(close, 120));
+  });
+
+  /* ---- fresh topic ideas ---- */
+  const ideas = $('#ideas-form');
+  if (ideas) {
+    const out = $('#idea-out'), go = $('#idea-go');
+    ideas.addEventListener('submit', async ev => {
+      ev.preventDefault();
+      go.disabled = true; out.replaceChildren();
+      Swal.fire({ title: 'Thinking up topics…', text: 'Checking each one against the archive.', allowOutsideClick: false, allowEscapeKey: false, didOpen: () => Swal.showLoading() });
+      let r, d;
+      try {
+        r = await fetch(ideas.dataset.url, {
+          method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF': ideas.dataset.csrf },
+          body: JSON.stringify({ level: $('#idea-level').value, interests: $('#idea-interests').value }),
+        });
+        d = await r.json();
+      } catch { r = { ok: false, status: 0 }; d = {}; }
+      go.disabled = false;
+      if (!r.ok) {
+        const limited = r.status === 429;
+        return Swal.fire({
+          icon: limited ? 'info' : 'error', title: limited ? 'Slow down a little' : 'Something went wrong',
+          text: limited ? 'You have asked for ideas several times this hour. Try again later, or search the archive.' : 'Could not get ideas right now. Please try again in a moment.',
+        });
+      }
+      Swal.close();
+      if (!d.ideas.length) { out.append(el('div', { class: 'card notice' }, 'Every idea we came up with already exists in the archive. Try different interests.')); return; }
+      out.append(el('p', { class: 'muted small' }, `${d.ideas.length} fresh idea${d.ideas.length === 1 ? '' : 's'}. ${d.dropped} other suggestion${d.dropped === 1 ? ' was' : 's were'} discarded because something similar is already indexed.`));
+      d.ideas.forEach(i => {
+        const q = new URLSearchParams({ level: $('#idea-level').value, title: i.title, abstract: i.abstract, keywords: i.keywords });
+        out.append(el('article', { class: 'card idea-card' },
+          el('h3', {}, i.title), el('p', {}, i.abstract), el('p', { class: 'muted small' }, 'Keywords: ' + i.keywords),
+          el('p', { class: 'small' },
+            el('span', { class: 'badge b-approved' }, `✓ Not in the archive (checked ${d.checked} indexed topic${d.checked === 1 ? '' : 's'})`),
+            i.closest ? el('span', { class: 'muted' }, ' Closest existing: ', el('a', { href: ideas.dataset.topic + i.closest.id, target: '_blank', rel: 'noopener' }, i.closest.title), ` (${Math.round(i.closest.score * 100)}% similar)`) : ''),
+          el('a', { class: 'btn small', href: ideas.dataset.submit + '?' + q.toString() }, 'Use this idea')));
+      });
+      go.textContent = 'Suggest more';
     });
   }
 

@@ -34,6 +34,7 @@ function config(): array
         'llm' => [
             'key' => $get('ANTHROPIC_API_KEY'),
             'model' => $get('LLM_MODEL', 'claude-haiku-5-5'),
+            'ideas_model' => $get('LLM_IDEAS_MODEL', $get('LLM_MODEL', 'claude-haiku-5-5')),
             'base_url' => rtrim($get('ANTHROPIC_BASE_URL', 'https://api.anthropic.com'), '/'),
             'timeout' => (int) $get('LLM_TIMEOUT', '15'),
         ],

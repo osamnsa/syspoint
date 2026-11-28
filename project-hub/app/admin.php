@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 function hierarchy_tree(?int $onlyInstitution = null): array
 {
-    $sql = 'SELECT i.id iid, i.name iname, f.id fid, f.name fname, d.id did, d.name dname FROM institutions i
+    $sql = 'SELECT i.id iid, i.name iname, i.type itype, f.id fid, f.name fname, d.id did, d.name dname FROM institutions i
         LEFT JOIN faculties f ON f.institution_id = i.id LEFT JOIN departments d ON d.faculty_id = f.id'
         . ($onlyInstitution ? ' WHERE i.id = ' . (int) $onlyInstitution : '') . ' ORDER BY i.name, f.name, d.name';
     $out = [];
     foreach (db()->query($sql)->fetchAll() as $r) {
         $i = &$out[$r['iid']];
-        $i ??= ['id' => (int) $r['iid'], 'name' => $r['iname'], 'faculties' => []];
+        $i ??= ['id' => (int) $r['iid'], 'name' => $r['iname'], 'type' => $r['itype'], 'levels' => array_map(static fn($c) => ['code' => $c, 'label' => level_label($c)], levels_for_type($r['itype'])), 'faculties' => []];
         if ($r['fid']) {
             $f = &$i['faculties'][$r['fid']];
             $f ??= ['id' => (int) $r['fid'], 'name' => $r['fname'], 'departments' => []];

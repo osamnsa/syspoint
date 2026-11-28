@@ -31,9 +31,11 @@ function db(): PDO
 require_once __DIR__ . '/helpers.php';
 require_once __DIR__ . '/security.php';
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/levels.php';
 require_once __DIR__ . '/similarity.php';
 require_once __DIR__ . '/llm.php';
 require_once __DIR__ . '/topics.php';
+require_once __DIR__ . '/ideas.php';
 require_once __DIR__ . '/admin.php';
 require_once __DIR__ . '/dashboard.php';
 

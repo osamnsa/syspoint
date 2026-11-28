@@ -17,7 +17,14 @@ $user = $req['messages'][0]['content'];
 if (str_contains($user, 'FORCE500')) $fail(500, 'overloaded');
 
 $props = $req['output_config']['format']['schema']['properties'] ?? [];
-if (isset($props['terms'])) {
+if (isset($props['ideas'])) {
+    $out = ['ideas' => [
+        ['title' => 'Online Student Attendance System with Fingerprint Verification', 'description' => 'A web portal for recording student attendance in lectures using fingerprints. Reports go to lecturers.', 'keywords' => 'attendance, fingerprint'],
+        ['title' => 'Mobile App for Smallholder Farmers to Track Cassava Prices in Local Markets', 'description' => 'An Android app that collects and shows market prices for cassava across Enugu markets. It helps farmers decide when to sell.', 'keywords' => 'cassava, prices, farmers'],
+        ['title' => 'Solar-Powered Cold Storage Monitoring for Fish Vendors in Lagos', 'description' => 'A sensor-based system that monitors cold room temperature using solar power. It alerts vendors by SMS.', 'keywords' => 'solar, cold storage, fish'],
+        ['title' => 'Low-Cost Rainwater Harvesting Controller for Rural Schools', 'description' => 'A microcontroller that manages tank levels in rainwater systems. It reduces water shortages in schools.', 'keywords' => 'rainwater, controller, schools'],
+    ]];
+} elseif (isset($props['terms'])) {
     $out = ['terms' => ['register', 'pupil', 'roll call', 'class', 'school', 'attendance', 'digital']];
 } else {
     $results = [];

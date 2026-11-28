@@ -13,13 +13,12 @@
 <header class="top"><div class="wrap bar">
   <a class="brand" href="<?= e(url('/')) ?>">📚 <?= e(config()['app']['name']) ?></a>
   <nav>
-    <a href="<?= e(url('/browse')) ?>">Archive</a>
+    <a href="<?= e(url('/search')) ?>">Search</a>
     <?php if ($user): ?>
-      <a href="<?= e(url('/submit')) ?>">Submit a topic</a>
-      <a href="<?= e(url('/my')) ?>">My topics</a>
+      <?php if ($user['role'] === 'student'): ?><a href="<?= e(url('/my')) ?>">My projects</a><?php if (llm_enabled()): ?><a href="<?= e(url('/ideas')) ?>">Fresh ideas</a><?php endif; endif; ?>
       <?php if (is_staff($user)): ?><a href="<?= e(url('/review')) ?>">Review</a><?php endif; ?>
       <?php if (in_array($user['role'], ['inst_admin', 'super_admin'], true)): ?>
-        <a href="<?= e(url('/admin/structure')) ?>">Structure</a><a href="<?= e(url('/admin/users')) ?>">Users</a><a href="<?= e(url('/admin/audit')) ?>">Audit</a>
+        <details class="menu"><summary>Admin</summary><div><a href="<?= e(url('/admin/index')) ?>">Index coverage</a><a href="<?= e(url('/admin/structure')) ?>">Structure</a><a href="<?= e(url('/admin/users')) ?>">Users</a><a href="<?= e(url('/admin/audit')) ?>">Audit log</a></div></details>
       <?php endif; ?>
       <a href="<?= e(url('/account/2fa')) ?>">Security</a>
       <form method="post" action="<?= e(url('/logout')) ?>" class="inline"><?= csrf_field() ?><button class="linklike" data-confirm="Log out of your account?" data-confirm-button="Log out"><?= e($user['name']) ?> · Log out</button></form>
@@ -29,7 +28,7 @@
   </nav>
 </div></header>
 <main class="wrap"><?= $content ?></main>
-<footer class="wrap muted small">Approved topics only · every access is logged · <?= e(config()['app']['name']) ?></footer>
+<footer class="wrap muted small">Only reviewed topics are indexed · every access is logged · <?= e(config()['app']['name']) ?></footer>
 <div id="flash-data" data-flash="<?= e(json_attr($flashes)) ?>" hidden></div>
 <script src="<?= e(asset('vendor/sweetalert2/sweetalert2.min.js')) ?>"></script>
 <script src="<?= e(asset('js/app.js')) ?>"></script>

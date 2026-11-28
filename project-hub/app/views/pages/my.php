@@ -1,9 +1,6 @@
-<h1>My topics</h1>
-<?php foreach ($rows as $t): ?>
-<article class="card">
-  <a class="title" href="<?= e(url('/topic/' . $t['id'])) ?>"><?= e($t['title']) ?></a>
-  <p class="tags"><?= badge($t['review_status']) ?> <?= badge($t['work_status']) ?> <?php if ($t['file_status'] !== 'none'): ?>File: <?= badge($t['file_status']) ?><?php endif; ?></p>
-  <?php if ($t['review_status'] === 'rejected' && $t['review_note']): ?><p class="notice err"><strong>Reviewer's reason:</strong> <?= e($t['review_note']) ?></p><?php endif; ?>
-</article>
-<?php endforeach; ?>
-<?php if (!$rows): ?><div class="card muted">You haven't submitted a topic yet. <a href="<?= e(url('/submit')) ?>">Submit one</a>.</div><?php endif; ?>
+<h1>My projects</h1>
+<p class="muted">You can have one project per level. Withdraw a pending one to change it; a topic that was not indexed frees the level for a new one.</p>
+<?php require __DIR__ . '/_slots.php'; ?>
+<?php if ($earlier): ?><h2>Earlier attempts</h2>
+<?php foreach ($earlier as $t): ?><article class="card"><a class="title" href="<?= e(url('/topic/' . $t['id'])) ?>"><?= e($t['title']) ?></a> <?= badge('rejected') ?>
+  <div class="muted small"><?= e(level_short($t['level'])) ?> · <?= e(REJECT_CATEGORIES[$t['reject_category'] ?? 'other'] ?? '') ?><?= $t['review_note'] ? ': ' . e($t['review_note']) : '' ?></div></article><?php endforeach; endif; ?>

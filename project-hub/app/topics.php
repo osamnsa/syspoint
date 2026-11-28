@@ -97,7 +97,7 @@ function topic_create(array $d, int $userId, ?array $top): int
     db()->prepare('INSERT INTO topics (department_id, title, abstract, keywords, author, supervisor, year, level, fingerprint,
         similarity_note, top_match_id, top_match_score, work_status, submitted_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
         ->execute([$d['department_id'], $d['title'], $d['abstract'] ?: null, $d['keywords'] ?: null, $d['author'], $d['supervisor'] ?: null,
-            $d['year'], $d['level'] ?: null, sim_fingerprint($d['title']), $d['similarity_note'] ?: null,
+            $d['year'], $d['level'], sim_fingerprint($d['title']), $d['similarity_note'] ?: null,
             $top['id'] ?? null, $top['score'] ?? null, $d['work_status'], $userId]);
     return (int) db()->lastInsertId();
 }
@@ -113,12 +113,15 @@ function can_review(array $u, array $t): bool
     };
 }
 
-function topic_decide(int $id, string $decision, string $note, array $reviewer): void
+const REJECT_CATEGORIES = ['duplicate' => 'Too similar to an indexed topic', 'unclear' => 'Too vague or incomplete', 'level' => 'Not suitable for this level', 'other' => 'Other'];
+
+function topic_decide(int $id, string $decision, string $note, array $reviewer, ?string $category = null): void
 {
     $new = $decision === 'approve' ? 'approved' : 'rejected';
-    db()->prepare("UPDATE topics SET review_status = ?, review_note = ?, reviewed_by = ?, reviewed_at = NOW() WHERE id = ? AND review_status = 'pending'")
-        ->execute([$new, $note ?: null, $reviewer['id'], $id]);
-    audit("topic_$new", "topic:$id", $note);
+    $cat = ($new === 'rejected' && isset(REJECT_CATEGORIES[$category])) ? $category : null;
+    db()->prepare("UPDATE topics SET review_status = ?, review_note = ?, reject_category = ?, reviewed_by = ?, reviewed_at = NOW() WHERE id = ? AND review_status = 'pending'")
+        ->execute([$new, $note ?: null, $cat, $reviewer['id'], $id]);
+    audit("topic_$new", "topic:$id", ($cat ? "[$cat] " : '') . $note);
 }
 
 function file_decide(int $id, string $decision, string $note, array $reviewer): void
@@ -146,34 +149,42 @@ function review_queue(array $u): array
 }
 
 // ---------- archive listing ----------
-function archive_list(array $f, int $page, int $per = 20): array
+/** WHERE fragment + params for the archive filters (always approved topics only). */
+function archive_filter_sql(array $f): array
 {
     $w = " WHERE t.review_status = 'approved'";
     $p = [];
-    foreach (['institution' => 'i.id', 'faculty' => 'f.id', 'department' => 'd.id', 'year' => 't.year', 'work_status' => 't.work_status'] as $k => $col) {
+    foreach (['institution' => 'i.id', 'faculty' => 'f.id', 'department' => 'd.id', 'year' => 't.year', 'work_status' => 't.work_status', 'level' => 't.level'] as $k => $col) {
         if (!empty($f[$k])) { $w .= " AND $col = ?"; $p[] = $f[$k]; }
     }
+    return [$w, $p];
+}
+
+function archive_list(array $f, int $page, int $per = 10): array
+{
+    [$w, $p] = archive_filter_sql($f);
     $count = db()->prepare('SELECT COUNT(*) FROM topics t JOIN departments d ON d.id = t.department_id JOIN faculties f ON f.id = d.faculty_id
         JOIN institutions i ON i.id = f.institution_id' . $w);
     $count->execute($p);
     $total = (int) $count->fetchColumn();
-    $st = db()->prepare(TOPIC_SELECT . $w . ' ORDER BY t.year DESC, t.id DESC LIMIT ' . $per . ' OFFSET ' . (($page - 1) * $per));
+    $st = db()->prepare(TOPIC_SELECT . $w . ' ORDER BY t.reviewed_at DESC, t.id DESC LIMIT ' . $per . ' OFFSET ' . (($page - 1) * $per));
     $st->execute($p);
     return ['rows' => $st->fetchAll(), 'total' => $total, 'pages' => max(1, (int) ceil($total / $per))];
 }
 
-/** Meaning-aware search over approved topics. */
-function archive_search(string $q, array $f): array
+/**
+ * The search engine. Retrieval is FULLTEXT over title/keywords/abstract plus plain substring hits; with $semantic,
+ * the LLM first adds other ways of phrasing the query so reworded topics are found too. Ranking is local (TF-IDF + concepts).
+ * @return array{rows: array[], semantic: bool, terms: string[]}
+ */
+function archive_search(string $q, array $f, bool $semantic = false): array
 {
-    $w = " WHERE t.review_status = 'approved'";
-    $p = [];
-    foreach (['institution' => 'i.id', 'faculty' => 'f.id', 'department' => 'd.id', 'work_status' => 't.work_status'] as $k => $col) {
-        if (!empty($f[$k])) { $w .= " AND $col = ?"; $p[] = $f[$k]; }
-    }
-    $ft = sim_fulltext_query($q);
+    [$w, $p] = archive_filter_sql($f);
+    $extra = $semantic ? (llm_expand(['title' => $q, 'abstract' => '', 'keywords' => '']) ?? []) : [];
+    $ft = sim_fulltext_query($q, $extra);
     $rows = [];
     if ($ft !== '') {
-        $st = db()->prepare(TOPIC_SELECT . $w . ' AND MATCH(t.title, t.keywords, t.abstract) AGAINST (? IN BOOLEAN MODE) LIMIT 300');
+        $st = db()->prepare(TOPIC_SELECT . $w . ' AND MATCH(t.title, t.keywords, t.abstract) AGAINST (? IN BOOLEAN MODE) LIMIT 400');
         $st->execute(array_merge($p, [$ft]));
         $rows = $st->fetchAll();
     }
@@ -182,10 +193,44 @@ function archive_search(string $q, array $f): array
     $st->execute(array_merge($p, [$like, $like, $like]));
     $byId = [];
     foreach (array_merge($rows, $st->fetchAll()) as $r) $byId[$r['id']] = $r;
-    $ranked = sim_rank(['title' => $q, 'abstract' => '', 'keywords' => ''], array_values($byId), 100, 0.1);
+    $ranked = sim_rank(['title' => $q, 'abstract' => '', 'keywords' => ''], array_values($byId), 300, $extra ? 0.03 : 0.1);
     $seen = array_column($ranked, 'id');
-    foreach ($byId as $r) if (!in_array($r['id'], $seen, true)) $ranked[] = $r + ['score' => 0, 'level' => 'low'];
-    return $ranked;
+    foreach ($byId as $r) if (!in_array($r['id'], $seen, true)) $ranked[] = $r + ['score' => 0, 'band' => 'low'];
+    return ['rows' => $ranked, 'semantic' => (bool) $extra, 'terms' => sim_tokens($q)];
+}
+
+/** Type-ahead: indexed titles whose words start with what has been typed. */
+function archive_suggest(string $q, int $limit = 6): array
+{
+    $tokens = array_values(array_filter(sim_tokens($q), static fn($t) => strlen($t) >= 2));
+    if (!$tokens) return [];
+    $long = array_filter($tokens, static fn($t) => strlen($t) >= 3);
+    if ($long) {
+        $bool = implode(' ', array_map(static fn($t) => '+' . $t . '*', $long));
+        $st = db()->prepare("SELECT t.id, t.title FROM topics t WHERE t.review_status = 'approved' AND MATCH(t.title, t.keywords, t.abstract) AGAINST (? IN BOOLEAN MODE) LIMIT $limit");
+        $st->execute([$bool]);
+    } else {
+        $st = db()->prepare("SELECT t.id, t.title FROM topics t WHERE t.review_status = 'approved' AND t.title LIKE ? LIMIT $limit");
+        $st->execute([addcslashes($tokens[0], '%_\\') . '%']);
+    }
+    return $st->fetchAll();
+}
+
+/** Index coverage, Search-Console style: what is indexed, pending or not indexed (and why), per department and over time. */
+function index_coverage(array $u): array
+{
+    $w = $u['role'] === 'super_admin' ? '' : ' AND i.id = ' . (int) $u['institution_id'];
+    $q = static function (string $sql, array $p = []): array { $st = db()->prepare($sql); $st->execute($p); return $st->fetchAll(); };
+    $from = 'FROM topics t JOIN departments d ON d.id = t.department_id JOIN faculties f ON f.id = d.faculty_id JOIN institutions i ON i.id = f.institution_id';
+    $c = ['totals' => $q("SELECT SUM(t.review_status = 'approved') indexed, SUM(t.review_status = 'pending') pending, SUM(t.review_status = 'rejected') rejected,
+            SUM(t.file_status = 'approved') files, SUM(t.file_status = 'pending') files_pending $from WHERE 1=1 $w")[0]];
+    $c['reasons'] = $q("SELECT COALESCE(t.reject_category, 'other') cat, COUNT(*) n $from WHERE t.review_status = 'rejected' $w GROUP BY cat ORDER BY n DESC");
+    $c['monthly'] = $q("SELECT DATE_FORMAT(t.reviewed_at, '%Y-%m') m, COUNT(*) n $from WHERE t.review_status = 'approved' AND t.reviewed_at > (NOW() - INTERVAL 12 MONTH) $w GROUP BY m ORDER BY m");
+    $c['depts'] = $q("SELECT d.name dname, i.name iname, SUM(t.review_status = 'approved') indexed, SUM(t.review_status = 'pending') pending, SUM(t.review_status = 'rejected') rejected,
+            MIN(IF(t.review_status = 'pending', t.created_at, NULL)) oldest FROM departments d JOIN faculties f ON f.id = d.faculty_id JOIN institutions i ON i.id = f.institution_id
+            LEFT JOIN topics t ON t.department_id = d.id WHERE 1=1 $w GROUP BY d.id ORDER BY indexed DESC, d.name LIMIT 60");
+    $c['stale'] = $q("SELECT t.id, t.title, t.created_at, d.name dname $from WHERE t.review_status = 'pending' AND t.created_at < (NOW() - INTERVAL 7 DAY) $w ORDER BY t.created_at LIMIT 10");
+    return $c;
 }
 
 function archive_stats(): array

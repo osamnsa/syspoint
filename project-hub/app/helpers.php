@@ -66,11 +66,43 @@ function paginate_links(int $page, int $pages, array $query): array
     return ['prev' => $page > 1 ? $mk($page - 1) : null, 'next' => $page < $pages ? $mk($page + 1) : null];
 }
 
+/** Status vocabulary borrowed from search indexing: a topic is pending indexing, indexed, or not indexed. */
 function badge(string $status): string
 {
-    $labels = ['pending' => 'Awaiting review', 'approved' => 'Approved', 'rejected' => 'Rejected', 'ongoing' => 'Ongoing', 'completed' => 'Completed',
+    $labels = ['pending' => 'Pending indexing', 'approved' => 'Indexed', 'rejected' => 'Not indexed', 'ongoing' => 'Ongoing', 'completed' => 'Completed',
         'none' => 'No file', 'high' => 'Very close', 'possible' => 'Possible match', 'low' => 'Weak match'];
     return '<span class="badge b-' . e($status) . '">' . e($labels[$status] ?? $status) . '</span>';
+}
+
+function badge_file(string $status): string
+{
+    $labels = ['none' => 'No file yet', 'pending' => 'Work being checked', 'approved' => 'Full work available', 'rejected' => 'File rejected'];
+    return '<span class="badge b-' . e($status) . '">' . e($labels[$status] ?? $status) . '</span>';
+}
+
+/** Escape, then wrap words that start with a searched stem in <mark>. Safe: escaping happens first; terms are [a-z0-9] only. */
+function highlight(string $text, array $terms): string
+{
+    $safe = e($text);
+    $stems = array_values(array_unique(array_filter(array_map('sim_stem', $terms), static fn($t) => strlen($t) >= 3 && preg_match('/^[a-z0-9]+$/', $t))));
+    if (!$stems) return $safe;
+    usort($stems, static fn($a, $b) => strlen($b) <=> strlen($a));
+    $re = '/(?<![&#\w])(' . implode('|', array_map(static fn($s) => preg_quote($s, '/'), $stems)) . ')\w*/iu';
+    return preg_replace($re, '<mark>$0</mark>', $safe) ?? $safe;
+}
+
+/** A short excerpt around the first matching term (plain text; highlight() it afterwards). */
+function snippet(?string $text, array $terms, int $len = 230): string
+{
+    $text = trim(preg_replace('/\s+/u', ' ', (string) $text) ?? '');
+    if (mb_strlen($text) <= $len) return $text;
+    $pos = 0;
+    foreach ($terms as $t) {
+        $p = mb_stripos($text, (string) $t);
+        if ($p !== false) { $pos = max(0, $p - 60); break; }
+    }
+    $out = mb_substr($text, $pos, $len);
+    return ($pos > 0 ? '… ' : '') . trim($out) . ($pos + $len < mb_strlen($text) ? ' …' : '');
 }
 
 function asset(string $path): string

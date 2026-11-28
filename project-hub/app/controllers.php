@@ -1,8 +1,6 @@
 <?php
 declare(strict_types=1);
 
-const LEVELS = ['ND', 'HND', 'BSc', 'PGD', 'MSc', 'PhD'];
-
 function safe_next(?string $n): string { return ($n && $n[0] === '/' && !str_starts_with($n, '//') && !str_contains($n, '\\')) ? $n : '/'; }
 
 /** Departments the user may submit to. */
@@ -158,24 +156,45 @@ function page_account_2fa(): never
 }
 
 // ---------- archive ----------
-function page_browse(): never
+function page_search(): never
 {
+    $t0 = microtime(true);
     $u = current_user();
     if (!$u && !config()['app']['public_index']) require_login();
     $f = [];
     foreach (['institution', 'faculty', 'department', 'year'] as $k) if (!empty($_GET[$k]) && ctype_digit((string) $_GET[$k])) $f[$k] = (int) $_GET[$k];
     if (in_array($_GET['work_status'] ?? '', ['ongoing', 'completed'], true)) $f['work_status'] = $_GET['work_status'];
+    if (isset(LEVELS[$_GET['level'] ?? ''])) $f['level'] = $_GET['level'];
     $q = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 200);
     $page = max(1, (int) ($_GET['page'] ?? 1));
+    $per = 10;
+    $semantic = false;
     if ($q !== '') {
         throttle_or_abort('search:' . ($u['id'] ?? client_ip()), 120, 3600);
-        $rows = archive_search($q, $f);
-        $res = ['rows' => $rows, 'total' => count($rows), 'pages' => 1];
+        $semantic = llm_enabled() && $u && throttle_count('sem:' . $u['id'], 3600) < 60;
+        if ($semantic) throttle_hit('sem:' . $u['id']);
+        $r = archive_search($q, $f, $semantic);
+        $semantic = $r['semantic'];
+        $total = count($r['rows']);
+        $pages = max(1, (int) ceil($total / $per));
+        $page = min($page, $pages);
+        $res = ['rows' => array_slice($r['rows'], ($page - 1) * $per, $per), 'total' => $total, 'pages' => $pages];
+        $terms = $r['terms'];
     } else {
-        $res = archive_list($f, $page);
+        $res = archive_list($f, $page, $per);
+        $terms = [];
     }
-    render('browse', ['res' => $res, 'q' => $q, 'f' => $f, 'page' => $page, 'tree' => hierarchy_tree(),
-        'links' => paginate_links($page, $res['pages'], $f + ['q' => $q])], 'Browse the archive');
+    render('search', ['res' => $res, 'q' => $q, 'f' => $f, 'page' => $page, 'tree' => hierarchy_tree(), 'terms' => $terms, 'semantic' => $semantic,
+        'secs' => microtime(true) - $t0, 'links' => paginate_links($page, $res['pages'], $f + ['q' => $q])], $q !== '' ? $q : 'Search');
+}
+
+function api_suggest(): never
+{
+    $u = current_user();
+    if (!$u && !config()['app']['public_index']) json_out(['suggestions' => []], 401);
+    throttle_or_abort('suggest:' . ($u['id'] ?? client_ip()), 600, 3600);
+    $q = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 100);
+    json_out(['suggestions' => mb_strlen($q) >= 2 ? array_map(static fn($r) => ['id' => (int) $r['id'], 'title' => $r['title']], archive_suggest($q)) : []]);
 }
 
 function page_topic(int $id): never
@@ -198,16 +217,31 @@ function read_topic_form(array $u): array
         'department_id' => post_int('department_id'), 'title' => post_str('title', 300), 'abstract' => post_str('abstract', 4000),
         'keywords' => post_str('keywords', 400), 'author' => post_str('author', 150) ?: $u['name'], 'supervisor' => post_str('supervisor', 150),
         'year' => ($year && $year >= 1980 && $year <= (int) date('Y') + 1) ? $year : null,
-        'level' => in_array($_POST['level'] ?? '', LEVELS, true) ? $_POST['level'] : '',
+        'level' => post_str('level', 10),
         'work_status' => ($_POST['work_status'] ?? '') === 'completed' ? 'completed' : 'ongoing',
         'similarity_note' => post_str('similarity_note', 1000),
     ];
 }
 
+/** Levels this user can still register: their institution's levels minus the ones where they already hold a live project. */
+function free_levels(array $u): array
+{
+    $all = $u['institution_id'] ? levels_for_type(institution_type_of_user($u)) : array_keys(LEVELS);
+    return array_values(array_filter($all, static fn($lv) => !slot_holder((int) $u['id'], $lv)));
+}
+
 function page_submit(): never
 {
     $u = require_login();
-    $form = ['author' => $u['name'], 'department_id' => $u['department_id'], 'year' => (int) date('Y'), 'title' => mb_substr(trim((string) ($_GET['title'] ?? '')), 0, 300)];
+    $free = free_levels($u);
+    if (!$free && !is_post()) {
+        flash('info', 'You already have a project at every level your institution offers. Withdraw a pending one if you want to change it.');
+        redirect('/my');
+    }
+    $want = in_array($_GET['level'] ?? '', $free, true) ? $_GET['level'] : ($free[0] ?? '');
+    $form = ['author' => $u['name'], 'department_id' => $u['department_id'], 'year' => (int) date('Y'), 'level' => $want,
+        'title' => mb_substr(trim((string) ($_GET['title'] ?? '')), 0, 300), 'abstract' => mb_substr(trim((string) ($_GET['abstract'] ?? '')), 0, 4000),
+        'keywords' => mb_substr(trim((string) ($_GET['keywords'] ?? '')), 0, 400)];
     $needNote = false;
     if (is_post()) {
         csrf_check();
@@ -215,6 +249,8 @@ function page_submit(): never
         $form = read_topic_form($u);
         $err = null;
         if (!$form['department_id'] || !dept_allowed($u, $form['department_id'])) $err = 'Choose a department in your institution.';
+        elseif (!in_array($form['level'], levels_for_dept($form['department_id']), true)) $err = 'Choose a level your institution offers.';
+        elseif ($holder = slot_holder((int) $u['id'], $form['level'])) $err = slot_message($form['level'], $holder);
         elseif (mb_strlen($form['title']) < 10) $err = 'Give the full topic title (at least 10 characters).';
         elseif (mb_strlen($form['abstract']) < 40) $err = 'Add a short description of what the project is about (at least 40 characters).';
         if (!$err) {
@@ -232,14 +268,19 @@ function page_submit(): never
             }
         }
         if (!$err) {
-            $id = topic_create($form, (int) $u['id'], $top ?? null);
-            audit('topic_submitted', "topic:$id", $form['title']);
-            flash('success', 'Submitted. It will appear in the archive once a reviewer approves it.');
-            redirect('/my');
+            try {
+                $id = topic_create($form, (int) $u['id'], $top ?? null);
+                audit('topic_submitted', "topic:$id", $form['title']);
+                flash('success', 'Submitted for indexing. It joins the archive once a reviewer approves it.');
+                redirect('/my');
+            } catch (PDOException $ex) {                       // the database's one-project-per-level guard (a double click, or two tabs)
+                if ($ex->getCode() !== '23000') throw $ex;
+                $err = 'You already have a project at that level.';
+            }
         }
         flash('error', $err);
     }
-    render('submit', ['form' => $form, 'tree' => allowed_tree($u), 'levels' => LEVELS, 'needNote' => $needNote], 'Submit a topic');
+    render('submit', ['form' => $form, 'tree' => allowed_tree($u), 'levels' => $free, 'needNote' => $needNote], 'Submit a topic');
 }
 
 function api_check(): never
@@ -265,9 +306,37 @@ function api_check(): never
 function page_my(): never
 {
     $u = require_login();
-    $st = db()->prepare(TOPIC_SELECT . ' WHERE t.submitted_by = ? ORDER BY t.id DESC');
+    $slots = student_slots($u);
+    $shown = array_filter(array_map(static fn($sl) => $sl['topic']['id'] ?? null, $slots));
+    $st = db()->prepare(TOPIC_SELECT . " WHERE t.submitted_by = ? AND t.review_status = 'rejected' ORDER BY t.id DESC");
     $st->execute([$u['id']]);
-    render('my', ['rows' => $st->fetchAll()], 'My topics');
+    $earlier = array_values(array_filter($st->fetchAll(), static fn($t) => !in_array($t['id'], $shown, true)));
+    render('my', ['slots' => $slots, 'earlier' => $earlier], 'My projects');
+}
+
+function page_ideas(): never
+{
+    $u = require_login();
+    if (!$u['department_id']) { flash('info', 'Topic ideas are for students who belong to a department.'); redirect('/'); }
+    $free = free_levels($u);
+    $want = in_array($_GET['level'] ?? '', $free, true) ? $_GET['level'] : ($free[0] ?? '');
+    render('ideas', ['levels' => $free, 'want' => $want, 'enabled' => llm_enabled(), 'archive' => archive_stats()], 'Find a fresh topic');
+}
+
+function api_ideas(): never
+{
+    $u = current_user();
+    if (!$u) json_out(['error' => 'login'], 401);
+    csrf_check();
+    $j = json_decode((string) file_get_contents('php://input'), true);
+    $level = is_array($j) ? (string) ($j['level'] ?? '') : '';
+    if (!in_array($level, free_levels($u), true)) json_out(['error' => 'level'], 400);
+    if (!llm_enabled()) json_out(['error' => 'disabled'], 503);
+    if (!ideas_allowed((int) $u['id'])) json_out(['error' => 'limit'], 429);
+    $r = ideas_generate($u, $level, mb_substr((string) ($j['interests'] ?? ''), 0, 300));
+    audit('ideas_generated', null, $level . ($r ? ' fresh=' . count($r['ideas']) : ' failed'));
+    if (!$r) json_out(['error' => 'unavailable'], 502);
+    json_out($r);
 }
 
 function do_upload(int $id): never
@@ -355,10 +424,12 @@ function do_review(int $id, string $what): never
     $dec = $_POST['decision'] ?? '';
     $note = post_str('note', 1000);
     if (!in_array($dec, ['approve', 'reject'], true)) abort(400);
+    $cat = post_str('category', 12);
+    if ($dec === 'reject' && $what === 'topic' && !isset(REJECT_CATEGORIES[$cat])) abort(400);
     if ($dec === 'reject' && mb_strlen($note) < 10) { flash('error', 'Give the student a reason (at least 10 characters).'); redirect("/review/$id"); }
     if ($what === 'topic') {
         if ($t['review_status'] !== 'pending') { flash('info', 'That topic was already reviewed.'); redirect('/review'); }
-        topic_decide($id, $dec, $note, $u);
+        topic_decide($id, $dec, $note, $u, $cat);
     } else {
         if ($t['file_status'] !== 'pending') { flash('info', 'That file was already reviewed.'); redirect('/review'); }
         file_decide($id, $dec, $note, $u);
@@ -368,6 +439,12 @@ function do_review(int $id, string $what): never
 }
 
 // ---------- admin ----------
+function page_admin_index(): never
+{
+    $u = require_role('inst_admin', 'super_admin');
+    render('admin_index', ['c' => index_coverage($u)], 'Index coverage');
+}
+
 function page_admin_structure(): never
 {
     $u = require_role('inst_admin', 'super_admin');
@@ -382,7 +459,9 @@ function page_admin_structure(): never
             if ($kind === 'institution' && $u['role'] === 'super_admin') {
                 $dom = strtolower(post_str('email_domain', 120));
                 if ($dom !== '' && !preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/', $dom)) throw new InvalidArgumentException('Enter the email domain like unn.edu.ng, without @.');
-                db()->prepare('INSERT INTO institutions (name, short_name, email_domain) VALUES (?,?,?)')->execute([$name, post_str('short_name', 30) ?: null, $dom ?: null]);
+                $type = post_str('type', 25);
+                if (!isset(INSTITUTION_TYPES[$type])) throw new InvalidArgumentException('Choose the type of institution.');
+                db()->prepare('INSERT INTO institutions (name, short_name, type, email_domain) VALUES (?,?,?,?)')->execute([$name, post_str('short_name', 30) ?: null, $type, $dom ?: null]);
             } elseif ($kind === 'faculty') {
                 $iid = $u['role'] === 'super_admin' ? $parent : (int) $u['institution_id'];
                 if (!$iid) throw new InvalidArgumentException('Choose an institution.');

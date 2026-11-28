@@ -13,7 +13,11 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 // [method, regex, handler]
 $routes = [
     ['GET', '#^/$#', fn() => page_home()],
-    ['GET', '#^/browse$#', fn() => page_browse()],
+    ['GET', '#^/(search|browse)$#', fn() => page_search()],
+    ['GET', '#^/api/suggest$#', fn() => api_suggest()],
+    ['GET', '#^/ideas$#', fn() => page_ideas()],
+    ['POST', '#^/api/ideas$#', fn() => api_ideas()],
+    ['GET', '#^/admin/index$#', fn() => page_admin_index()],
     ['GET', '#^/topic/(\d+)$#', fn($id) => page_topic((int) $id)],
     ['GET', '#^/topic/(\d+)/download$#', fn($id) => do_download((int) $id)],
     ['POST', '#^/topic/(\d+)/upload$#', fn($id) => do_upload((int) $id)],

@@ -2,17 +2,17 @@
   <div class="muted small"><?= e($t['iname']) ?> › <?= e($t['fname']) ?> › <?= e($t['dname']) ?></div>
   <h1><?= e($t['title']) ?></h1>
   <p class="tags"><?= badge($t['review_status']) ?> <?= badge($t['work_status']) ?></p>
-  <p><strong><?= e($t['author']) ?></strong><?= $t['supervisor'] ? ' · supervised by ' . e($t['supervisor']) : '' ?><?= $t['year'] ? ' · ' . (int) $t['year'] : '' ?><?= $t['level'] ? ' · ' . e($t['level']) : '' ?></p>
+  <p><strong><?= e($t['author']) ?></strong><?= $t['supervisor'] ? ' · supervised by ' . e($t['supervisor']) : '' ?><?= $t['year'] ? ' · ' . (int) $t['year'] : '' ?><?= $t['level'] ? ' · ' . e(level_short($t['level'])) : '' ?></p>
   <?php if ($t['abstract']): ?><h2>Abstract</h2><p class="pre"><?= e($t['abstract']) ?></p><?php endif; ?>
   <?php if ($t['keywords']): ?><p class="muted">Keywords: <?= e($t['keywords']) ?></p><?php endif; ?>
-  <?php if ($t['review_status'] === 'rejected' && $t['review_note']): ?><p class="notice err"><strong>Reviewer's reason:</strong> <?= e($t['review_note']) ?></p><?php endif; ?>
+  <?php if ($t['review_status'] === 'rejected' && $t['review_note']): ?><p class="notice err"><strong><?= e(REJECT_CATEGORIES[$t['reject_category'] ?? 'other'] ?? 'Not indexed') ?>.</strong> <?= e($t['review_note']) ?></p><?php endif; ?>
   <?php if ($reviewer && $t['similarity_note']): ?><p class="notice"><strong>Student says this is different because:</strong> <?= e($t['similarity_note']) ?></p><?php endif; ?>
 </article>
 
 <?php if ($t['review_status'] === 'approved'): ?>
 <section class="card"><h2>Finished work</h2>
   <?php if ($t['file_key']): ?>
-    <p><?= badge($t['file_status']) ?> <span class="muted"><?= e($t['file_name']) ?> · <?= number_format($t['file_size'] / 1048576, 1) ?> MB</span></p>
+    <p><?= badge_file($t['file_status']) ?> <span class="muted"><?= e($t['file_name']) ?> · <?= number_format($t['file_size'] / 1048576, 1) ?> MB</span></p>
     <?php if ($t['file_status'] === 'rejected' && $t['file_review_note']): ?><p class="notice err"><?= e($t['file_review_note']) ?></p><?php endif; ?>
     <?php if ($canDownload): ?><a class="btn" href="<?= e(url('/topic/' . $t['id'] . '/download')) ?>">Download</a>
     <?php elseif ($t['file_status'] === 'approved'): ?><p class="muted">Downloads are limited to members of <?= e($t['iname']) ?>.</p><?php endif; ?>

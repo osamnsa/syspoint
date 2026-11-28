@@ -7,26 +7,37 @@ A library-style index of **approved** project topics, past and present, for scho
 
 Plain PHP 8.1+, MySQL/MariaDB, vanilla JS/CSS and SweetAlert2 (vendored). No framework, no Composer, no build step.
 
-## How it works
-1. A student submits a topic. While typing, it is checked against the archive for **same words** and **same meaning**.
-2. A topic joins the archive only when a **reviewer approves** it. Pending and rejected topics are never shown to other students.
-3. After approval the student uploads the finished work (PDF/DOC/DOCX). A reviewer approves the file before anyone can download it.
+## What it is
+**First, a search engine** for project topics: type an idea and get ranked results with highlighted snippets, type-ahead suggestions
+and filters (institution, level, year, status). With the AI key set it also matches topics that say the same thing in different words.
 
-**Duplicate detection** works in two layers:
-1. *Local, instant, free* (`app/similarity.php`): MySQL FULLTEXT fetches candidates, then PHP scores *wording* (stemmed TF-IDF + trigram
-   overlap, catches typos and plurals) and *meaning* (a small built-in synonym list, now only a fallback).
-2. *AI-assisted* (`app/llm.php`, optional): when `ANTHROPIC_API_KEY` is set, Claude (default `claude-haiku-5-5`, a small cheap model)
-   (a) lists other ways an author might phrase the idea, which widens the database search so paraphrases are *retrieved*, and
-   (b) judges the closest topics as `same_idea` / `overlapping` / `different` with a one-sentence reason shown to the student and reviewer.
-   It runs when a student clicks **Check deeper with AI**, automatically on submission, and for reviewers. Capped at 30 per user per hour,
-   cached by content hash, and **fails safe**: any API problem silently falls back to layer 1.
+**Second, an index**, like a search engine's: a topic only appears in search once a reviewer has **indexed** it. Statuses are
+*pending indexing*, *indexed* and *not indexed* (with a reason category). Admins get an **Index coverage** report (indexed / pending /
+not indexed, why topics were declined, indexed per month, per department, anything stuck for over a week).
 
-   Safeguards: only titles/keywords/descriptions are sent (no names, emails, institutions); student text is fenced and treated as data;
-   the answer is forced into a JSON schema; the AI can only *raise* a score, never clear a local "high" match; a human reviewer decides.
-   Note this means topic text leaves your server. Say so in your privacy notice, and check your institution's policy before enabling.
+## Levels: one project per level
+What a student can register depends on the institution type (set when the institution is created):
 
-A byte-identical file already in the archive is refused, and an identical title in a department is blocked outright. A very close
-match (≥ 60%) needs a written explanation, which the reviewer sees next to the similar topics.
+| Institution type | Levels, one project each |
+|---|---|
+| University | Undergraduate, Master's, Doctorate |
+| Polytechnic | OND, HND |
+| College of Education | NCE |
+
+A student holds at most one *live* (pending or approved) project per level. This is enforced by a unique key in the database, so two
+simultaneous submissions cannot both succeed. A topic that is not indexed frees the level for a new attempt; a pending one can be
+withdrawn. The student dashboard shows one card per level, never a list of submissions.
+
+## How a topic gets in
+1. A student registers a topic for a free level. While typing, it is checked against the archive for **same words** and **same meaning**.
+2. A reviewer indexes it (or declines it with a category and a reason). Nothing pending or declined is ever visible to other students.
+3. After indexing, the student uploads the finished work (PDF/DOC/DOCX). A reviewer approves the file before anyone can download it.
+
+## Fresh topic ideas
+Students who need a topic use **Find a fresh topic**: Claude proposes ideas for their department and level, then *every* idea is
+checked against the whole archive (all institutions) and against topics still waiting for review. Anything that already exists, or is
+close to something that does, is thrown away; if too few survive, a second round is requested. Each idea shows what the closest existing
+topic was. "Use this idea" pre-fills the registration form. Capped at 10 requests per user per hour; needs `ANTHROPIC_API_KEY`.
 
 ## Roles
 | Role | Can |
@@ -65,10 +76,12 @@ departments, and promote reviewers under **Users**.
 
 ## Tests
     mysql -e "CREATE DATABASE projecthub_test CHARACTER SET utf8mb4" && mysql projecthub_test < database/schema.sql
-    DB_NAME=projecthub_test DB_USER=… DB_PASS=… php tests/run.php          # 56 logic/security/AI checks (wipes that DB!)
+    DB_NAME=projecthub_test DB_USER=… DB_PASS=… php tests/run.php          # 87 logic/security/AI checks (wipes that DB!)
     # browser test (needs Playwright): seed, start the server, run
-    SECRET=$(php tests/e2e/seed.php); php -S 127.0.0.1:8099 -t public bin/dev-router.php &
-    SECRET=$SECRET node tests/e2e/e2e.cjs                                    # 34 UI/security checks
+    SECRET=$(php tests/e2e/seed.php)
+    php -S 127.0.0.1:18780 tests/mock_anthropic.php &                         # stand-in for the Claude API
+    ANTHROPIC_API_KEY=test-key ANTHROPIC_BASE_URL=http://127.0.0.1:18780 php -S 127.0.0.1:8099 -t public bin/dev-router.php &
+    SECRET=$SECRET node tests/e2e/e2e.cjs                                    # 48 UI/security checks
 
 ## Not built yet (worth doing before going wide)
 The AI checks are tested against a mock of the Messages API, not yet against the live API with a real key.

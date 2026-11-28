@@ -3,7 +3,7 @@
   <div class="muted small"><?= e($t['iname']) ?> › <?= e($t['fname']) ?> › <?= e($t['dname']) ?></div>
   <h1><?= e($t['title']) ?></h1>
   <p class="tags"><?= badge($t['review_status']) ?> <?= badge($t['work_status']) ?></p>
-  <p><strong><?= e($t['author']) ?></strong><?= $t['supervisor'] ? ' · supervised by ' . e($t['supervisor']) : '' ?><?= $t['year'] ? ' · ' . (int) $t['year'] : '' ?><?= $t['level'] ? ' · ' . e($t['level']) : '' ?></p>
+  <p><strong><?= e($t['author']) ?></strong><?= $t['supervisor'] ? ' · supervised by ' . e($t['supervisor']) : '' ?><?= $t['year'] ? ' · ' . (int) $t['year'] : '' ?><?= $t['level'] ? ' · ' . e(level_short($t['level'])) : '' ?></p>
   <p class="pre"><?= e($t['abstract']) ?></p>
   <?php if ($t['keywords']): ?><p class="muted">Keywords: <?= e($t['keywords']) ?></p><?php endif; ?>
   <?php if ($t['similarity_note']): ?><p class="notice"><strong>Student says this is different because:</strong> <?= e($t['similarity_note']) ?></p><?php endif; ?>
@@ -19,10 +19,10 @@
 <?php if ($self): ?><div class="notice err">This is your own submission. Another reviewer must decide it.</div>
 <?php else: ?>
 <?php if ($t['review_status'] === 'pending'): ?>
-<section class="card"><h2>Decision on the topic</h2>
-  <form method="post" action="<?= e(url('/review/' . $t['id'] . '/topic')) ?>" data-review><?= csrf_field() ?><input type="hidden" name="note" value="">
-    <button class="btn" name="decision" value="approve" data-confirm="Approve this topic into the archive?" data-confirm-button="Approve">Approve</button>
-    <button class="btn danger" name="decision" value="reject" data-needs-reason>Reject…</button></form></section>
+<section class="card"><h2>Index this topic?</h2>
+  <form method="post" action="<?= e(url('/review/' . $t['id'] . '/topic')) ?>" data-review><?= csrf_field() ?><input type="hidden" name="note" value=""><input type="hidden" name="category" value="">
+    <button class="btn" name="decision" value="approve" data-confirm="Index this topic so it appears in search?" data-confirm-button="Index it">Index it</button>
+    <button class="btn danger" name="decision" value="reject" data-needs-reason data-categories="<?= e(json_attr(REJECT_CATEGORIES)) ?>">Do not index…</button></form></section>
 <?php endif; ?>
 <?php if ($t['review_status'] === 'approved' && $t['file_status'] === 'pending'): ?>
 <section class="card"><h2>Finished work: <?= e($t['file_name']) ?> (<?= number_format($t['file_size'] / 1048576, 1) ?> MB)</h2>

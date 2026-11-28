@@ -43,15 +43,16 @@ function llm_cache_put(string $key, array $data): void
 }
 
 /** One structured-output call. Returns the decoded JSON object or null on ANY problem. */
-function llm_call(string $system, string $user, array $schema, int $maxTokens = 3000): ?array
+function llm_call(string $system, string $user, array $schema, int $maxTokens = 3000, ?string $model = null, bool $cache = true): ?array
 {
     $c = config()['llm'];
     if ($c['key'] === '') return null;
-    $key = hash('sha256', $c['model'] . '|' . $system . '|' . $user . '|' . json_encode($schema));
-    if ($hit = llm_cache_get($key)) return $hit;
+    $model ??= $c['model'];
+    $key = hash('sha256', $model . '|' . $system . '|' . $user . '|' . json_encode($schema));
+    if ($cache && ($hit = llm_cache_get($key))) return $hit;
 
     $body = json_encode([
-        'model' => $c['model'],
+        'model' => $model,
         'max_tokens' => $maxTokens,
         'system' => $system,
         'messages' => [['role' => 'user', 'content' => $user]],
@@ -82,7 +83,7 @@ function llm_call(string $system, string $user, array $schema, int $maxTokens = 
     foreach ($resp['content'] ?? [] as $block) {          // skip thinking blocks, take the text
         if (($block['type'] ?? '') === 'text') {
             $out = json_decode((string) $block['text'], true);
-            if (is_array($out)) { llm_cache_put($key, $out); return $out; }
+            if (is_array($out)) { if ($cache) llm_cache_put($key, $out); return $out; }
         }
     }
     return null;
