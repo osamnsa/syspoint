@@ -118,3 +118,24 @@ CREATE TABLE IF NOT EXISTS llm_cache (
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY k_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- A student cannot download their archived file. If they lose their copy they ask an admin; an approved request
+-- gives a short-lived, use-limited link on their dashboard. One pending request per topic (enforced by the unique key).
+CREATE TABLE IF NOT EXISTS file_requests (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  topic_id INT UNSIGNED NOT NULL,
+  user_id INT UNSIGNED NOT NULL,
+  reason VARCHAR(500) NOT NULL,
+  status ENUM('pending','approved','denied') NOT NULL DEFAULT 'pending',
+  decided_by INT UNSIGNED NULL,
+  decided_at DATETIME NULL,
+  decision_note VARCHAR(500) NULL,
+  expires_at DATETIME NULL,
+  downloads_left TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  pending_key INT UNSIGNED GENERATED ALWAYS AS (IF(status = 'pending', topic_id, NULL)) STORED,
+  UNIQUE KEY u_pending (pending_key),
+  KEY k_user (user_id), KEY k_status (status),
+  FOREIGN KEY (topic_id) REFERENCES topics(id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

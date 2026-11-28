@@ -5,7 +5,7 @@ putenv('DB_NAME=' . (getenv('DB_NAME') ?: 'projecthub_test'));
 require __DIR__ . '/../../app/bootstrap.php';
 if (!str_contains((string) getenv('DB_NAME'), 'test')) exit("Refusing: not a test database\n");
 db()->exec('SET FOREIGN_KEY_CHECKS = 0');
-foreach (['llm_cache', 'throttle', 'audit_log', 'topics', 'users', 'departments', 'faculties', 'institutions'] as $t) db()->exec("TRUNCATE TABLE $t");
+foreach (['file_requests', 'llm_cache', 'throttle', 'audit_log', 'topics', 'users', 'departments', 'faculties', 'institutions'] as $t) db()->exec("TRUNCATE TABLE $t");
 db()->exec('SET FOREIGN_KEY_CHECKS = 1');
 db()->exec("INSERT INTO institutions (id,name,short_name,type) VALUES (1,'University of Nigeria','UNN','university'),(2,'Yaba Polytechnic','YABATECH','polytechnic'),(3,'FCE Oyo','FCE','college_of_education')");
 db()->exec("INSERT INTO faculties (id,institution_id,name) VALUES (1,1,'Faculty of Engineering'),(2,2,'School of Engineering'),(3,3,'School of Arts')");

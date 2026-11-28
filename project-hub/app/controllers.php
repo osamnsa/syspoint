@@ -213,7 +213,8 @@ function page_topic(int $id): never
     $reviewer = $u && can_review($u, $t);
     $similar = sim_rank($t, topic_candidates(sim_doc($t), $ctx, 'institution', $reviewer ? ['approved', 'pending'] : ['approved'], $id, [], $t['level']), 6, 0.3);
     render('topic', ['otherLevel' => $u && viewer_level($u) !== null && viewer_level($u) !== $t['level'] && (int) $t['submitted_by'] !== (int) $u['id'], 't' => $t, 'similar' => $similar, 'reviewer' => $reviewer, 'owner' => $u && (int) $t['submitted_by'] === (int) $u['id'],
-        'canOpenFile' => $u && can_open_file($u, $t)], $t['title']);
+        'canOpenFile' => $u && can_open_file($u, $t), 'copy' => ($u && (int) $t['submitted_by'] === (int) $u['id']) ? copy_request_latest((int) $u['id'], (int) $t['id']) : null,
+        'grant' => ($u && (int) $t['submitted_by'] === (int) $u['id']) ? active_grant((int) $u['id'], (int) $t['id']) : null], $t['title']);
 }
 
 // ---------- submitting ----------
@@ -384,7 +385,14 @@ function do_open_file(int $id): never
     $t = topic_get($id);
     if (!$t || !can_open_file($u, $t) || !is_file(storage_path((string) $t['file_key']))) abort(404);
     throttle_or_abort('file:' . $u['id'], 60, 3600);
-    audit('file_opened', "topic:$id");
+    $own = (int) $t['submitted_by'] === (int) $u['id'];
+    if ($own) {                                    // the author's link: spend one use, atomically
+        $g = active_grant((int) $u['id'], $id);
+        if (!$g || !copy_grant_consume((int) $g['id'])) abort(404);
+        audit('file_opened', "topic:$id", 'author, copy request ' . $g['id'] . ', uses left ' . ((int) $g['downloads_left'] - 1));
+    } else {
+        audit('file_opened', "topic:$id", 'reviewer');
+    }
     $name = str_replace(['"', "\r", "\n"], '', (string) $t['file_name']);
     header('Content-Type: application/octet-stream');
     header('Content-Disposition: attachment; filename="' . $name . '"; filename*=UTF-8\'\'' . rawurlencode($name));
@@ -457,6 +465,34 @@ function page_admin_index(): never
 {
     $u = require_role('inst_admin', 'super_admin');
     render('admin_index', ['c' => index_coverage($u)], 'Index coverage');
+}
+
+function do_copy_request(int $id): never
+{
+    $u = require_login();
+    csrf_check();
+    $t = topic_get($id);
+    if (!$t || (int) $t['submitted_by'] !== (int) $u['id']) abort(404);
+    $err = copy_request_create($u, $t, post_str('note', 500));
+    flash($err ? 'error' : 'success', $err ?: 'Request sent to the admin. If it is approved, the download link will appear on your dashboard.');
+    redirect("/topic/$id");
+}
+
+function page_admin_requests(): never
+{
+    $u = require_role('inst_admin', 'super_admin');
+    render('admin_requests', ['rows' => copy_requests_pending($u)], 'Copy requests');
+}
+
+function do_decide_request(int $id): never
+{
+    $u = require_role('inst_admin', 'super_admin');
+    csrf_check();
+    $dec = $_POST['decision'] ?? '';
+    if (!in_array($dec, ['approve', 'deny'], true)) abort(400);
+    $err = copy_request_decide($id, $dec, post_str('note', 500), $u);
+    flash($err ? 'error' : 'success', $err ?: ($dec === 'approve' ? 'Approved. The link is now on the student\'s dashboard for ' . COPY_LINK_DAYS . ' days.' : 'Declined. The student can see your reason.'));
+    redirect('/admin/requests');
 }
 
 function page_admin_structure(): never

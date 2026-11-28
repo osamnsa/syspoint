@@ -17,10 +17,25 @@
     <?php if ($owner || $reviewer): ?>
       <p class="muted small"><?= e($t['file_name']) ?> · <?= number_format($t['file_size'] / 1048576, 1) ?> MB</p>
       <?php if ($t['file_status'] === 'rejected' && $t['file_review_note']): ?><p class="notice err"><?= e($t['file_review_note']) ?></p><?php endif; ?>
-      <?php if ($canOpenFile): ?><a class="btn ghost" href="<?= e(url('/topic/' . $t['id'] . '/file')) ?>"><?= $owner ? 'Download my file' : 'Open file to check' ?></a><?php endif; ?>
+      <?php if ($reviewer && $canOpenFile): ?><a class="btn ghost" href="<?= e(url('/topic/' . $t['id'] . '/file')) ?>">Open file to check</a><?php endif; ?>
     <?php elseif ($t['file_status'] === 'approved'): ?>
-      <p class="muted">The finished work is archived with this topic. Only the author and reviewers can open it. Everyone else reads the abstract here.</p>
+      <p class="muted">The finished work is archived with this topic and is not available for download. Everyone reads the abstract here.</p>
     <?php endif; ?>
+  <?php if ($owner && $t['file_status'] === 'approved'): ?>
+    <div class="copybox">
+      <?php if ($grant): ?>
+        <p><strong>Your copy is ready.</strong> <a class="btn small" href="<?= e(url('/topic/' . $t['id'] . '/file')) ?>">Download my file</a>
+          <span class="muted small">valid until <?= e(substr($grant['expires_at'], 0, 16)) ?> · <?= (int) $grant['downloads_left'] ?> download<?= (int) $grant['downloads_left'] === 1 ? '' : 's' ?> left</span></p>
+      <?php elseif ($copy && $copy['status'] === 'pending'): ?>
+        <p class="muted">Your request for a copy is waiting for an admin (sent <?= e(time_ago($copy['created_at'])) ?>).</p>
+      <?php else: ?>
+        <?php if ($copy && $copy['status'] === 'denied'): ?><p class="notice err small"><strong>Your last request was declined.</strong> <?= e($copy['decision_note'] ?? '') ?></p><?php endif; ?>
+        <p class="muted small">Lost your copy? The archive does not hand out files, but you can ask an admin for a temporary download link.</p>
+        <form method="post" action="<?= e(url('/topic/' . $t['id'] . '/request-copy')) ?>"><?= csrf_field() ?><input type="hidden" name="note" value="">
+          <button class="btn ghost small" data-needs-reason data-reason-neutral data-reason-title="Request a copy of your file" data-reason-text="Tell the admin why you need it. If approved, a link appears on your dashboard." data-reason-button="Send request">Request a copy</button></form>
+      <?php endif; ?>
+    </div>
+  <?php endif; ?>
   <?php else: ?><p class="muted">No finished work has been archived yet.</p><?php endif; ?>
   <?php if ($owner || $reviewer): ?>
   <form method="post" action="<?= e(url('/topic/' . $t['id'] . '/upload')) ?>" enctype="multipart/form-data" class="uploader"><?= csrf_field() ?>

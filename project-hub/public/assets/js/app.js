@@ -43,9 +43,9 @@
       if (res.isConfirmed) { form.elements.note.value = res.value.note; form.elements.category.value = res.value.cat; }
     } else if (needsReason) {
       res = await Swal.fire({
-        title: 'Reason for rejecting', text: 'The student will see this.', input: 'textarea', inputAttributes: { maxlength: 1000, 'aria-label': 'Reason' },
+        title: sub.dataset.reasonTitle || 'Reason for rejecting', text: sub.dataset.reasonText || 'The student will see this.', input: 'textarea', inputAttributes: { maxlength: 500, 'aria-label': 'Reason' },
         inputValidator: v => ((v || '').trim().length < 10 ? 'Please give at least 10 characters.' : undefined),
-        showCancelButton: true, confirmButtonText: 'Reject', customClass: { confirmButton: 'swal-danger' },
+        showCancelButton: true, confirmButtonText: sub.dataset.reasonButton || 'Reject', customClass: sub.hasAttribute('data-reason-neutral') ? {} : { confirmButton: 'swal-danger' },
       });
       if (res.isConfirmed) form.elements.note.value = res.value.trim();
     } else {

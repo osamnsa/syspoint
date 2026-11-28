@@ -316,13 +316,15 @@ function file_duplicate_of(string $sha, int $exceptTopicId): ?array
 }
 
 /**
- * Who may open a stored project file: ONLY its author and the reviewers/admins who have to check it.
- * The archive is for reading abstracts online. Nobody downloads other students' projects.
+ * Who may open a stored project file. Nobody downloads archived projects. Two exceptions:
+ *  - reviewers/admins responsible for the topic, to check it;
+ *  - the author, only while they hold an approved copy request (a short-lived, use-limited link; see filerequests.php).
  */
 function can_open_file(array $u, array $t): bool
 {
     if (!$t['file_key']) return false;
-    return (int) $t['submitted_by'] === (int) $u['id'] || can_review($u, $t);
+    if ((int) $t['submitted_by'] === (int) $u['id']) return $t['file_status'] === 'approved' && active_grant((int) $u['id'], (int) $t['id']) !== null;
+    return can_review($u, $t);
 }
 
 function topic_delete(array $t): void

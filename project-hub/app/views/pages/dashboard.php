@@ -20,6 +20,19 @@ $admin = in_array($user['role'], ['inst_admin', 'super_admin'], true);
   <?php $slots = $d['slots']; require __DIR__ . '/_slots.php'; ?>
 <?php endif; ?>
 
+<?php if (!empty($d['copies'])): ?>
+<h2>Copy requests</h2>
+<?php foreach ($d['copies'] as $c): ?>
+  <article class="card copyreq">
+    <strong><?= e($c['title']) ?></strong>
+    <?php if ($c['status'] === 'approved'): ?>
+      <p class="small"><a class="btn small" href="<?= e(url('/topic/' . $c['topic_id'] . '/file')) ?>">Download my file</a>
+        <span class="muted">valid until <?= e(substr($c['expires_at'], 0, 16)) ?> · <?= (int) $c['downloads_left'] ?> download<?= (int) $c['downloads_left'] === 1 ? '' : 's' ?> left</span></p>
+    <?php elseif ($c['status'] === 'pending'): ?><p class="muted small">Waiting for an admin to approve (sent <?= e(time_ago($c['created_at'])) ?>).</p>
+    <?php else: ?><p class="notice err small"><strong>Declined.</strong> <?= e($c['decision_note'] ?? '') ?></p><?php endif; ?>
+  </article>
+<?php endforeach; endif; ?>
+
 <?php if (is_staff($user)): ?>
 <h2>Waiting to be indexed</h2>
 <section class="tiles">
@@ -39,6 +52,7 @@ $admin = in_array($user['role'], ['inst_admin', 'super_admin'], true);
   <div class="tile ok"><b><?= (int) $t['indexed'] ?></b><span>indexed</span></div>
   <div class="tile hot"><b><?= (int) $t['pending'] ?></b><span>pending</span></div>
   <div class="tile <?= (int) $t['rejected'] ? 'bad' : '' ?>"><b><?= (int) $t['rejected'] ?></b><span>not indexed</span></div>
+  <a class="tile <?= $d['copy_pending'] ? 'hot' : '' ?>" href="<?= e(url('/admin/requests')) ?>"><b><?= (int) $d['copy_pending'] ?></b><span>file copy request<?= $d['copy_pending'] === 1 ? '' : 's' ?> waiting</span></a>
   <a class="tile" href="<?= e(url('/admin/users')) ?>"><b><?= (int) $d['people']['total'] ?></b><span>active users · <?= (int) $d['people']['reviewers'] ?> reviewers</span></a>
 </section>
 <?php endif; ?>

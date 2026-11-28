@@ -50,9 +50,12 @@ institution admin under **Users**. An admin can only set a level the institution
 2. A reviewer indexes it (or declines it with a category and a reason). Nothing pending or declined is ever visible to other students.
 3. After indexing, the student uploads the finished work (PDF/DOC/DOCX) so it is **archived** with the topic. A reviewer checks the file first.
 
-**There are no downloads of other people's projects.** The archive exists so students can read abstracts online and see what has been done.
-The stored file can be opened only by its author and by the reviewers/admins responsible for it. Everyone else just sees that finished
-work is archived.
+**Nothing is downloadable.** The archive exists so students can read abstracts online and see what has been done. Finished work is
+stored, but there is no download button for anyone, including its author. Two narrow exceptions:
+- **Reviewers/admins** responsible for a topic can open its file to check it.
+- **An author who has lost their own file** applies to an admin (**Request a copy**, with a reason). If approved, a download link appears
+  on their dashboard for 7 days and 3 downloads, and every use is logged. Admins see requests under **Admin > File requests**
+  (scoped to their institution; a platform admin sees all). A student can make at most 3 requests a day, and one may be waiting per project.
 
 ## Fresh topic ideas
 Students who need a topic use **Find a fresh topic**: Claude proposes ideas for their department and level, then *every* idea is
@@ -88,8 +91,8 @@ departments, and promote reviewers under **Users**.
 - Sessions: HttpOnly, SameSite=Strict, Secure on HTTPS, 30-minute idle and 8-hour absolute timeout, bound to the browser's user agent.
 - CSRF token on every POST (forms and the JSON check API). All SQL is prepared; all output is escaped.
 - Strict CSP (`script-src 'self'; style-src 'self'`, no inline script/style), `X-Frame-Options: DENY`, `nosniff`, `no-store`, HSTS on HTTPS.
-- Uploads: extension + real MIME type + magic bytes (+ DOCX structure) checked; stored outside the web root under random names with 0640 permissions; opened only through an authorised PHP route, and only by the author and the reviewers/admins in scope, as an attachment; SHA-256 recorded (an identical file already in the archive is refused).
-- Authorisation is checked in the data layer, not only the routes (reviewers see only their department, admins only their institution, a stored file only by its author and responsible reviewers).
+- Uploads: extension + real MIME type + magic bytes (+ DOCX structure) checked; stored outside the web root under random names with 0640 permissions; opened only through an authorised PHP route (reviewers/admins in scope, or the author while holding an approved, expiring, use-limited copy link), as an attachment; SHA-256 recorded (an identical file already in the archive is refused).
+- Authorisation is checked in the data layer, not only the routes (reviewers see only their department, admins only their institution, a stored file only by responsible reviewers, or by its author while they hold an approved copy request).
 - 2FA (TOTP) with replay protection; secrets encrypted at rest (libsodium). Audit log of logins, submissions, decisions, uploads, file opens and role changes (admin → **Audit**).
 - Rate limits on search, duplicate checks, submissions, uploads, file opens and sign-ups.
 - Reviewers cannot decide their own submissions. No admin can be created through the website.
@@ -97,12 +100,12 @@ departments, and promote reviewers under **Users**.
 
 ## Tests
     mysql -e "CREATE DATABASE projecthub_test CHARACTER SET utf8mb4" && mysql projecthub_test < database/schema.sql
-    DB_NAME=projecthub_test DB_USER=… DB_PASS=… php tests/run.php          # 101 logic/security/AI checks (wipes that DB!)
+    DB_NAME=projecthub_test DB_USER=… DB_PASS=… php tests/run.php          # 123 logic/security/AI checks (wipes that DB!)
     # browser test (needs Playwright): seed, start the server, run
     SECRET=$(php tests/e2e/seed.php)
     php -S 127.0.0.1:18780 tests/mock_anthropic.php &                         # stand-in for the Claude API
     ANTHROPIC_API_KEY=test-key ANTHROPIC_BASE_URL=http://127.0.0.1:18780 php -S 127.0.0.1:8099 -t public bin/dev-router.php &
-    SECRET=$SECRET node tests/e2e/e2e.cjs                                    # 65 UI/security checks
+    SECRET=$SECRET node tests/e2e/e2e.cjs                                    # 74 UI/security checks
 
 ## Not built yet (worth doing before going wide)
 The AI checks are tested against a mock of the Messages API, not yet against the live API with a real key.

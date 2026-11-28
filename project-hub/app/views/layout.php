@@ -18,7 +18,7 @@
       <?php if ($user['role'] === 'student'): ?><a href="<?= e(url('/my')) ?>">My projects</a><?php if (llm_enabled()): ?><a href="<?= e(url('/ideas')) ?>">Fresh ideas</a><?php endif; endif; ?>
       <?php if (is_staff($user)): ?><a href="<?= e(url('/review')) ?>">Review</a><?php endif; ?>
       <?php if (in_array($user['role'], ['inst_admin', 'super_admin'], true)): ?>
-        <details class="menu"><summary>Admin</summary><div><a href="<?= e(url('/admin/index')) ?>">Index coverage</a><a href="<?= e(url('/admin/structure')) ?>">Structure</a><a href="<?= e(url('/admin/users')) ?>">Users</a><a href="<?= e(url('/admin/audit')) ?>">Audit log</a></div></details>
+        <details class="menu"><summary>Admin</summary><div><a href="<?= e(url('/admin/index')) ?>">Index coverage</a><a href="<?= e(url('/admin/requests')) ?>">File requests</a><a href="<?= e(url('/admin/structure')) ?>">Structure</a><a href="<?= e(url('/admin/users')) ?>">Users</a><a href="<?= e(url('/admin/audit')) ?>">Audit log</a></div></details>
       <?php endif; ?>
       <a href="<?= e(url('/account/2fa')) ?>">Security</a>
       <form method="post" action="<?= e(url('/logout')) ?>" class="inline"><?= csrf_field() ?><button class="linklike" data-confirm="Log out of your account?" data-confirm-button="Log out"><?= e($user['name']) ?> · Log out</button></form>

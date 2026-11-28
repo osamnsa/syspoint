@@ -28,7 +28,7 @@
 <section class="card"><h2>Finished work: <?= e($t['file_name']) ?> (<?= number_format($t['file_size'] / 1048576, 1) ?> MB)</h2>
   <p><a class="btn ghost" href="<?= e(url('/topic/' . $t['id'] . '/file')) ?>">Open file to check</a></p>
   <form method="post" action="<?= e(url('/review/' . $t['id'] . '/file')) ?>" data-review><?= csrf_field() ?><input type="hidden" name="note" value="">
-    <button class="btn" name="decision" value="approve" data-confirm="Archive this file with the topic? Only the author and reviewers can ever open it." data-confirm-button="Archive file">Archive file</button>
+    <button class="btn" name="decision" value="approve" data-confirm="Archive this file with the topic? It will not be available for download." data-confirm-button="Archive file">Archive file</button>
     <button class="btn danger" name="decision" value="reject" data-needs-reason>Reject file…</button></form></section>
 <?php endif; ?>
 <?php endif; ?>

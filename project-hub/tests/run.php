@@ -16,7 +16,7 @@ function ok(bool $cond, string $name): void { global $pass, $fail; $cond ? $pass
 function same(mixed $a, mixed $b, string $name): void { ok($a === $b, $name . ($a === $b ? '' : ' (got ' . json_encode($a) . ', want ' . json_encode($b) . ')')); }
 
 db()->exec('SET FOREIGN_KEY_CHECKS = 0');
-foreach (['llm_cache', 'throttle', 'audit_log', 'topics', 'users', 'departments', 'faculties', 'institutions'] as $t) db()->exec("TRUNCATE TABLE $t");
+foreach (['file_requests', 'llm_cache', 'throttle', 'audit_log', 'topics', 'users', 'departments', 'faculties', 'institutions'] as $t) db()->exec("TRUNCATE TABLE $t");
 db()->exec('SET FOREIGN_KEY_CHECKS = 1');
 $_SESSION = [];
 
@@ -111,13 +111,47 @@ ok(preg_match('/^[a-f0-9]{32}$/', $meta['key']) === 1 && is_file(storage_path($m
 file_attach($id1, $meta);
 $t = topic_get($id1);
 ok(file_duplicate_of($meta['sha'], 999) !== null && file_duplicate_of($meta['sha'], $id1) === null, 'identical file detected on another topic');
-ok(!can_open_file($stuB, $t) && !can_open_file($stu2, $t) && can_open_file($stu, $t) && can_open_file($rev, $t), 'pending file: only the author and reviewers can open it');
+ok(!can_open_file($stuB, $t) && !can_open_file($stu2, $t) && !can_open_file($stu, $t) && can_open_file($rev, $t), 'pending file: reviewers can open it to check; the author cannot download it either');
 file_decide($id1, 'approve', '', $rev);
 $t = topic_get($id1);
-ok(!can_open_file($stu2, $t) && !can_open_file($stuB, $t) && can_open_file($stu, $t) && can_open_file($rev, $t) && can_open_file($adm, $t) && can_open_file($sup, $t) && !can_open_file($revB, $t),
-    'archived file: STILL only the author and reviewers in scope. No colleague, same-level or other-institution student can open it');
+ok(!can_open_file($stu2, $t) && !can_open_file($stuB, $t) && !can_open_file($stu, $t) && can_open_file($rev, $t) && can_open_file($adm, $t) && can_open_file($sup, $t) && !can_open_file($revB, $t),
+    'archived file: no student at all (not even the author) can open it; only responsible reviewers/admins');
 same($t['work_status'], 'completed', 'file approval marks work completed');
 
+
+echo "copy requests (the only way an author gets their file back)\n";
+$t = topic_get($id1);
+same(copy_request_create($stu2, $t, 'I would like the report please'), 'You can only ask for a copy of your own project.', 'only the author can ask');
+ok(str_contains((string) copy_request_create($stu, $t, 'short'), 'at least 10'), 'a reason is required');
+same(copy_request_create($stu, $t, 'My laptop was stolen and the report is gone'), null, 'the author can apply to an admin');
+same(copy_request_create($stu, $t, 'Asking again while the first is pending'), 'You already have a request waiting for this project.', 'one pending request per project (database-enforced)');
+ok(!can_open_file($stu, topic_get($id1)), 'a pending request gives no access');
+$admB = $mk('admb@b.edu', 'inst_admin', 2, null);
+same([count(copy_requests_pending($adm)), count(copy_requests_pending($sup)), count(copy_requests_pending($admB))], [1, 1, 0], 'requests are scoped: own institution admin and platform admin see it, another institution\'s admin does not');
+$rid = (int) copy_requests_pending($adm)[0]['id'];
+same(copy_request_decide($rid, 'approve', '', $rev), 'Only admins can decide copy requests.', 'a reviewer cannot decide');
+same(copy_request_decide($rid, 'approve', '', $admB), 'That request belongs to another institution.', 'another institution\'s admin cannot decide');
+ok(str_contains((string) copy_request_decide($rid, 'deny', 'no', $adm), 'at least 10'), 'declining needs a reason');
+same(copy_request_decide($rid, 'deny', 'The file is on record with the department, ask them.', $adm), null, 'admin declines with a reason');
+ok(!can_open_file($stu, topic_get($id1)) && copy_request_latest((int) $stu['id'], $id1)['status'] === 'denied', 'declined: still no access, and the student can see why');
+same(copy_request_create($stu, topic_get($id1), 'Second try: I need it for my CV portfolio'), null, 'after a decline the student may ask again');
+$rid2 = (int) copy_requests_pending($adm)[0]['id'];
+same(copy_request_decide($rid2, 'approve', '', $adm), null, 'admin approves');
+ok(can_open_file($stu, topic_get($id1)) && !can_open_file($stu2, topic_get($id1)), 'approved: ONLY the author gets a link');
+$g = active_grant((int) $stu['id'], $id1);
+ok($g && (int) $g['downloads_left'] === COPY_MAX_DOWNLOADS && strtotime($g['expires_at']) > time() + (COPY_LINK_DAYS - 1) * 86400, 'link is limited to ' . COPY_MAX_DOWNLOADS . ' uses and ' . COPY_LINK_DAYS . ' days');
+$uses = [];
+for ($i = 0; $i < COPY_MAX_DOWNLOADS + 1; $i++) $uses[] = copy_grant_consume((int) $g['id']);
+same($uses, [true, true, true, false], 'each use is counted; the last one is the last');
+ok(!can_open_file($stu, topic_get($id1)), 'link is dead once used up');
+same(copy_request_create($stu, topic_get($id1), 'Third request, needed for a printout'), null, 'a third request is allowed');
+$rid3 = (int) copy_requests_pending($adm)[0]['id'];
+copy_request_decide($rid3, 'approve', '', $adm);
+ok(can_open_file($stu, topic_get($id1)), 'new approval re-opens access');
+db()->exec('UPDATE file_requests SET expires_at = (NOW() - INTERVAL 1 MINUTE) WHERE id = ' . $rid3);
+ok(!can_open_file($stu, topic_get($id1)), 'link dead once it expires');
+same(copy_request_create($stu, topic_get($id1), 'Fourth request in one day, please'), 'You have made several requests today. Please try again tomorrow.', 'at most 3 requests a day');
+ok(can_open_file($rev, topic_get($id1)), 'reviewers can still open the file to check it');
 
 echo "levels and one-project-per-level slots\n";
 same([levels_for_type('polytechnic'), levels_for_type('university'), levels_for_type('college_of_education')],
@@ -165,7 +199,7 @@ same([count(archive_suggest('attendance', 6, 'OND')), count(archive_suggest('att
 ok(!in_array($hndTopic, array_column(archive_search('attendance system', ['level' => 'OND'])['rows'], 'id'), true) && in_array($hndTopic, array_column(archive_search('attendance system', ['level' => 'HND'])['rows'], 'id'), true), 'search is confined to the level');
 db()->prepare("UPDATE topics SET file_key = 'abc', file_status = 'approved', file_name = 'x.pdf' WHERE id = ?")->execute([$hndTopic]);
 $hndT = topic_get($hndTopic);
-ok(cross_level_allowed($ondS) && !can_open_file($ondS, $hndT) && can_open_file($hndS, $hndT) && can_open_file($sup, $hndT), 'even with cross-level search ON, an OND student cannot open HND work');
+ok(cross_level_allowed($ondS) && !can_open_file($ondS, $hndT) && !can_open_file($hndS, $hndT) && can_open_file($sup, $hndT), 'even with cross-level search ON, no student can open stored work (not even the author without an approved request)');
 ok(own_earlier_match(['title' => 'Online Student Attendance Systems for Lectures', 'abstract' => 'recording attendance of students in lectures using a web portal', 'keywords' => 'attendance'], (int) $stu['id'], 'MASTERS') !== null, 'a student\'s own earlier-level project is caught if resubmitted at the next level');
 same(own_earlier_match(['title' => 'Online Student Attendance Systems for Lectures', 'abstract' => '', 'keywords' => ''], (int) $stu2['id'], 'MASTERS'), null, '...but only against their OWN projects');
 same(user_update($adm, (int) $s3['id'], 'student', null, true, 'HND'), 'That level is not offered by this institution.', 'admin cannot set a level the institution does not offer');

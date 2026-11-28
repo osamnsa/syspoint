@@ -81,3 +81,4 @@ a.tile:hover{border-color:var(--brand)}.tile b{display:block;font-size:2rem;line
 .lvlchip{font-weight:600}.lvlchip.other{color:var(--warn)}
 .policy{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0 4px}.policy label{margin:0;font-weight:400;flex:1;min-width:260px}
 .bigsearch{margin-bottom:34px}
+.copybox{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}.copyreq{margin-bottom:10px}

@@ -150,11 +150,17 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   await rv.click('button[value=approve] >> nth=-1'); await swal(rv); await rv.waitForURL('**/review');
   await b.goto(BASE + '/topic/1');
   ok(await b.locator('a:has-text("Download")').count() === 0 && await b.locator('a[href$="/file"]').count() === 0, 'a colleague (same department and level) is offered NO download of someone else\'s project');
-  ok(/Only the author and reviewers can open it/.test(await b.textContent('main')) && /Finished work archived/.test(await b.textContent('main')), 'they just see that the work is archived, and read the abstract online');
+  ok(/not available for download/.test(await b.textContent('main')) && /Finished work archived/.test(await b.textContent('main')), 'they just see that the work is archived, and read the abstract online');
   ok((await b.request.get(BASE + '/topic/1/file')).status() === 404, 'and asking for the file directly is refused');
   await a.goto(BASE + '/topic/1');
-  const [dl] = await Promise.all([a.waitForEvent('download'), a.click('a:has-text("Download my file")')]);
-  ok(dl.suggestedFilename() === 'work.pdf', 'the author can download their own file');
+  ok(await a.locator('a:has-text("Download")').count() === 0 && await a.locator('a[href$="/file"]').count() === 0, 'even the AUTHOR has no download button on the archived project');
+  ok((await a.request.get(BASE + '/topic/1/file')).status() === 404, '...and the file URL is refused for the author too');
+  await a.click('button:has-text("Request a copy")');
+  await a.waitForSelector('.swal2-textarea'); await a.fill('.swal2-textarea', 'short'); await a.click('.swal2-confirm');
+  ok((await a.textContent('.swal2-validation-message')).includes('10 characters'), 'a reason is required to request a copy');
+  await a.fill('.swal2-textarea', 'My laptop was stolen and I lost the report.'); await a.click('.swal2-confirm');
+  await a.waitForSelector('.swal2-toast');
+  ok(/waiting for an admin/.test(await a.textContent('main')), 'request is now waiting for an admin');
   await rv.goto(BASE + '/topic/1');
   ok(await rv.locator('a:has-text("Open file to check")').count() === 1, 'a reviewer can open it to check');
   await b.screenshot({ path: OUT + '/6-topic.png', fullPage: true });
@@ -208,7 +214,7 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   ok(await ms.locator('.result').count() === 1 && /Undergraduate/.test(await ms.textContent('.result .lvlchip')), 'All levels: the Undergraduate topic is found, labelled with its level');
   await ms.screenshot({ path: OUT + '/8b-search-all-levels.png', fullPage: true });
   await ms.click('.result a.rtitle');
-  ok(/outside your own level/.test(await ms.textContent('main')) && await ms.locator('a:has-text("Download")').count() === 0 && /Only the author and reviewers can open it/.test(await ms.textContent('main')), 'an other-level topic can be read (abstract) but the work cannot be opened');
+  ok(/outside your own level/.test(await ms.textContent('main')) && await ms.locator('a:has-text("Download")').count() === 0 && /not available for download/.test(await ms.textContent('main')), 'an other-level topic can be read (abstract) but the work cannot be opened');
   ok((await ms.request.get(BASE + '/api/suggest?q=online+att')).ok() && (await (await ms.request.get(BASE + '/api/suggest?q=online+att')).json()).suggestions.length === 0, 'type-ahead never suggests another level\'s topics');
   // ...yet he is free to write on a similar topic at his own level
   await ms.goto(BASE + '/submit');
@@ -242,7 +248,20 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   await ad.waitForURL('**/login/2fa'); await ad.fill('[name=code]', code()); await ad.click('button.btn'); await ad.waitForURL(BASE + '/');
   const adm = await ad.textContent('main');
   ok(adm.includes('Index coverage') && adm.includes('indexed') && adm.includes('pending'), 'admin dashboard: index coverage tiles');
+  ok(/1\s*file copy request waiting/.test((await ad.textContent('.tile.hot >> nth=0')).replace(/\s+/g, ' ')) || /file copy request waiting/.test(adm), 'admin dashboard shows the waiting copy request');
   await ad.screenshot({ path: OUT + '/1c-dashboard-admin.png', fullPage: true });
+  // ---- admin approves the copy request; the link appears on the author's dashboard ----
+  await ad.goto(BASE + '/admin/requests');
+  ok((await ad.textContent('main')).includes('My laptop was stolen') && (await ad.textContent('main')).includes('Ada Student'), 'admin sees the request with the student\'s reason');
+  await ad.screenshot({ path: OUT + '/1g-copy-requests.png', fullPage: true });
+  await ad.click('button[value=approve]'); await swal(ad); await ad.waitForSelector('.swal2-toast');
+  await a.goto(BASE + '/');
+  ok(/Download my file/.test(await a.textContent('.copyreq')) && /3 downloads left/.test(await a.textContent('.copyreq')), 'approved: the download link is on the author\'s dashboard (3 uses, 7 days)');
+  const [dl] = await Promise.all([a.waitForEvent('download'), a.click('.copyreq a:has-text("Download my file")')]);
+  ok(dl.suggestedFilename() === 'work.pdf', 'the author downloads with the temporary link');
+  await a.goto(BASE + '/');
+  ok(/2 downloads left/.test(await a.textContent('.copyreq')), 'the use is counted');
+  ok((await b.request.get(BASE + '/topic/1/file')).status() === 404, 'and a colleague still cannot'); 
   await ad.goto(BASE + '/admin/index');
   const cov = await ad.textContent('main');
   ok(cov.includes('Why topics were not indexed') && cov.includes('Indexed per month') && cov.includes('By department') && cov.includes('Computer Science'), 'index coverage report');
