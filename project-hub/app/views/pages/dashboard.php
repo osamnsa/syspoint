@@ -9,6 +9,7 @@ $admin = in_array($user['role'], ['inst_admin', 'super_admin'], true);
     <input name="q" maxlength="200" autocomplete="off" autofocus placeholder="Search every indexed project topic" aria-label="Search project topics" role="combobox" aria-expanded="false" aria-controls="suggest-list">
     <button class="btn">Search</button>
     <ul id="suggest-list" class="suggest" role="listbox" hidden></ul>
+    <?php if ($user['role'] === 'student' && cross_level_allowed($user)): ?><label class="check scope-check"><input type="checkbox" name="levels" value="all"> Search all levels, not just <?= e(level_short($user['level'])) ?></label><?php endif; ?>
   </form>
   <p class="muted small"><?= (int) $d['stats']['topics'] ?> <?= $user['role'] === 'student' ? e(level_short($user['level'])) . ' ' : '' ?>topic<?= (int) $d['stats']['topics'] === 1 ? '' : 's' ?> indexed from <?= (int) $d['stats']['institutions'] ?> institution<?= (int) $d['stats']['institutions'] === 1 ? '' : 's' ?>
     · finds the same idea even when it is worded differently</p>

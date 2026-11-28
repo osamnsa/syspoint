@@ -155,12 +155,16 @@ same([$asOnd['approved'], $asOnd['exact']], [[], null], 'a similar OND topic is 
 $asHnd = topic_check(['level' => 'HND'] + $form('Online Student Attendance System', 3), 3, 'institution', false, 'HND');
 ok(count($asHnd['approved']) === 1, 'but at the SAME level the HND topic is flagged');
 $hndT = topic_get($hndTopic);
-ok(!topic_visible_to($ondS, $hndT) && topic_visible_to($hndS, $hndT) && topic_visible_to($rev, $hndT) && topic_visible_to($sup, $hndT), 'an OND student cannot open an HND topic; HND student and staff can');
+ok(topic_visible_to($ondS, $hndT) && topic_visible_to($hndS, $hndT) && topic_visible_to($rev, $hndT) && topic_visible_to($sup, $hndT), 'default policy: an OND student may READ an HND topic (reference), as may HND students and staff');
+same([viewer_level($ondS), viewer_level($ondS, true), viewer_level($rev, true)], ['OND', null, null], 'search is confined by default; "All levels" lifts it for students; staff are never confined');
+db()->exec('UPDATE institutions SET cross_level_search = 0 WHERE id = 2');
+ok(!cross_level_allowed($ondS) && viewer_level($ondS, true) === 'OND' && !topic_visible_to($ondS, $hndT) && topic_visible_to($hndS, $hndT), 'institution switch OFF: "All levels" is ignored and other levels cannot be opened');
+db()->exec('UPDATE institutions SET cross_level_search = 1 WHERE id = 2');
 same([count(archive_suggest('attendance', 6, 'OND')), count(archive_suggest('attendance', 6, 'HND'))], [0, 1], 'type-ahead is confined to the level');
 ok(!in_array($hndTopic, array_column(archive_search('attendance system', ['level' => 'OND'])['rows'], 'id'), true) && in_array($hndTopic, array_column(archive_search('attendance system', ['level' => 'HND'])['rows'], 'id'), true), 'search is confined to the level');
 db()->prepare("UPDATE topics SET file_key = 'abc', file_status = 'approved', file_name = 'x.pdf' WHERE id = ?")->execute([$hndTopic]);
 $hndT = topic_get($hndTopic);
-ok(!can_download($ondS, $hndT) && can_download($hndS, $hndT) && can_download($sup, $hndT), 'an OND student cannot download HND work');
+ok(cross_level_allowed($ondS) && !can_download($ondS, $hndT) && can_download($hndS, $hndT) && can_download($sup, $hndT), 'even with cross-level search ON, an OND student cannot DOWNLOAD HND work');
 ok(own_earlier_match(['title' => 'Online Student Attendance Systems for Lectures', 'abstract' => 'recording attendance of students in lectures using a web portal', 'keywords' => 'attendance'], (int) $stu['id'], 'MASTERS') !== null, 'a student\'s own earlier-level project is caught if resubmitted at the next level');
 same(own_earlier_match(['title' => 'Online Student Attendance Systems for Lectures', 'abstract' => '', 'keywords' => ''], (int) $stu2['id'], 'MASTERS'), null, '...but only against their OWN projects');
 same(user_update($adm, (int) $s3['id'], 'student', null, true, 'HND'), 'That level is not offered by this institution.', 'admin cannot set a level the institution does not offer');

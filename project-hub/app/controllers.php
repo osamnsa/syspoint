@@ -23,7 +23,7 @@ function deep_allowed(int $userId): bool
 function topic_visible_to(?array $u, array $t): bool
 {
     if ($t['review_status'] === 'approved') {
-        $lvl = viewer_level($u);                     // a student only sees topics at their own level (and always their own)
+        $lvl = viewer_level($u, true);               // other levels are readable only where the institution allows cross-level search (and always the student's own)
         if ($lvl !== null && $lvl !== $t['level'] && (int) $t['submitted_by'] !== (int) $u['id']) return false;
         return $u !== null || config()['app']['public_index'];
     }
@@ -170,7 +170,8 @@ function page_search(): never
     foreach (['institution', 'faculty', 'department', 'year'] as $k) if (!empty($_GET[$k]) && ctype_digit((string) $_GET[$k])) $f[$k] = (int) $_GET[$k];
     if (in_array($_GET['work_status'] ?? '', ['ongoing', 'completed'], true)) $f['work_status'] = $_GET['work_status'];
     if (isset(LEVELS[$_GET['level'] ?? ''])) $f['level'] = $_GET['level'];
-    if ($lvl = viewer_level($u)) $f['level'] = $lvl;   // students are confined to their own level, whatever the URL says
+    $all = ($_GET['levels'] ?? '') === 'all' && $u && cross_level_allowed($u);   // opt-in "All levels" (students); default is their own level
+    if ($lvl = viewer_level($u, $all)) $f['level'] = $lvl;   // otherwise confined to their own level, whatever the URL says
     $q = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 200);
     $page = max(1, (int) ($_GET['page'] ?? 1));
     $per = 10;
@@ -190,7 +191,7 @@ function page_search(): never
         $res = archive_list($f, $page, $per);
         $terms = [];
     }
-    render('search', ['confined' => viewer_level($u), 'res' => $res, 'q' => $q, 'f' => $f, 'page' => $page, 'tree' => hierarchy_tree(), 'terms' => $terms, 'semantic' => $semantic,
+    render('search', ['confined' => viewer_level($u, $all), 'allLevels' => $all && viewer_level($u) !== null, 'crossAvailable' => $u && viewer_level($u) !== null && cross_level_allowed($u), 'res' => $res, 'q' => $q, 'f' => $f, 'page' => $page, 'tree' => hierarchy_tree(), 'terms' => $terms, 'semantic' => $semantic,
         'secs' => microtime(true) - $t0, 'links' => paginate_links($page, $res['pages'], $f + ['q' => $q])], $q !== '' ? $q : 'Search');
 }
 
@@ -200,7 +201,7 @@ function api_suggest(): never
     if (!$u && !config()['app']['public_index']) json_out(['suggestions' => []], 401);
     throttle_or_abort('suggest:' . ($u['id'] ?? client_ip()), 600, 3600);
     $q = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 100);
-    json_out(['suggestions' => mb_strlen($q) >= 2 ? array_map(static fn($r) => ['id' => (int) $r['id'], 'title' => $r['title']], archive_suggest($q, 6, viewer_level($u))) : []]);
+    json_out(['suggestions' => mb_strlen($q) >= 2 ? array_map(static fn($r) => ['id' => (int) $r['id'], 'title' => $r['title']], archive_suggest($q, 6, viewer_level($u, ($_GET['levels'] ?? '') === 'all'))) : []]);
 }
 
 function page_topic(int $id): never
@@ -211,7 +212,7 @@ function page_topic(int $id): never
     $ctx = ['did' => (int) $t['department_id'], 'fid' => (int) $t['fid'], 'iid' => (int) $t['iid']];
     $reviewer = $u && can_review($u, $t);
     $similar = sim_rank($t, topic_candidates(sim_doc($t), $ctx, 'institution', $reviewer ? ['approved', 'pending'] : ['approved'], $id, [], $t['level']), 6, 0.3);
-    render('topic', ['t' => $t, 'similar' => $similar, 'reviewer' => $reviewer, 'owner' => $u && (int) $t['submitted_by'] === (int) $u['id'],
+    render('topic', ['otherLevel' => $u && viewer_level($u) !== null && viewer_level($u) !== $t['level'] && (int) $t['submitted_by'] !== (int) $u['id'], 't' => $t, 'similar' => $similar, 'reviewer' => $reviewer, 'owner' => $u && (int) $t['submitted_by'] === (int) $u['id'],
         'canDownload' => $u && can_download($u, $t)], $t['title']);
 }
 
@@ -467,6 +468,15 @@ function page_admin_structure(): never
         $kind = post_str('kind', 12);
         $name = post_str('name', 190);
         $parent = post_int('parent_id');
+        if ($kind === 'policy') {
+            $iid = post_int('institution_id');
+            if (!$iid || ($u['role'] !== 'super_admin' && $iid !== (int) $u['institution_id'])) abort(403);
+            $on = isset($_POST['cross_level_search']) ? 1 : 0;
+            db()->prepare('UPDATE institutions SET cross_level_search = ? WHERE id = ?')->execute([$on, $iid]);
+            audit('policy_updated', "institution:$iid", 'cross_level_search=' . $on);
+            flash('success', $on ? 'Students can now opt in to searching all levels.' : 'Students are now confined to their own level.');
+            redirect('/admin/structure');
+        }
         try {
             if (mb_strlen($name) < 2) throw new InvalidArgumentException('Enter a name.');
             if ($kind === 'institution' && $u['role'] === 'super_admin') {

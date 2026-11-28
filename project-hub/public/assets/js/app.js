@@ -170,7 +170,8 @@
       timer = setTimeout(async () => {
         ctl?.abort(); ctl = new AbortController();
         try {
-          const r = await fetch(form.dataset.suggest + '?q=' + encodeURIComponent(q), { signal: ctl.signal, credentials: 'same-origin' });
+          const all = (form.elements.levels && (form.elements.levels.type === 'checkbox' ? form.elements.levels.checked : form.elements.levels.value === 'all')) ? '&levels=all' : '';
+          const r = await fetch(form.dataset.suggest + '?q=' + encodeURIComponent(q) + all, { signal: ctl.signal, credentials: 'same-origin' });
           if (r.ok) open((await r.json()).suggestions);
         } catch { /* aborted or offline: no suggestions */ }
       }, 150);

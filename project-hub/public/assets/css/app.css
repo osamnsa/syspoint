@@ -74,3 +74,10 @@ a.tile:hover{border-color:var(--brand)}.tile b{display:block;font-size:2rem;line
 .barrow{display:grid;grid-template-columns:minmax(120px,1.3fr) 2fr auto;gap:10px;align-items:center;padding:4px 0}.barrow meter{width:100%}
 .idea-card h3{margin:.1em 0 .4em}.swal2-select,.swal2-textarea{width:90%!important;margin:10px auto 0!important}
 @media (max-width:760px){.cols.even{grid-template-columns:1fr}.bigsearch .btn{padding:0 16px}}
+/* cross-level search */
+.scope-toggle{display:inline-flex;border:1px solid var(--line);border-radius:99px;overflow:hidden;margin:8px 0 0}
+.scope-toggle a{padding:5px 16px;text-decoration:none;color:var(--ink);font-size:.9rem}.scope-toggle a.on{background:var(--brand);color:var(--brand-ink);font-weight:600}
+.scope-check{justify-content:center;margin:10px 0 0;font-weight:400;position:absolute;left:0;right:0;top:100%}
+.lvlchip{font-weight:600}.lvlchip.other{color:var(--warn)}
+.policy{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0 4px}.policy label{margin:0;font-weight:400;flex:1;min-width:260px}
+.bigsearch{margin-bottom:34px}

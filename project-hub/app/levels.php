@@ -60,8 +60,26 @@ function slot_message(string $level, array $holder): string
         . ($holder['review_status'] === 'pending' ? '. Withdraw the pending one first if you want to change it.' : '.');
 }
 
-/** The level a viewer is confined to: students see only their own level's topics. Staff (reviewers/admins) see every level. */
-function viewer_level(?array $u): ?string { return ($u && $u['role'] === 'student' && isset(LEVELS[$u['level'] ?? ''])) ? $u['level'] : null; }
+/** Does this student's institution let them search and read topics at other levels? (Downloads never cross levels.) */
+function cross_level_allowed(?array $u): bool
+{
+    if (!$u || !$u['institution_id']) return true;
+    $st = db()->prepare('SELECT cross_level_search FROM institutions WHERE id = ?');
+    $st->execute([(int) $u['institution_id']]);
+    $v = $st->fetchColumn();
+    return $v === false || (int) $v === 1;      // PDO returns a native int; no row (should not happen) is treated as the default (allowed)
+}
+
+/**
+ * The level a viewer is confined to: students are held to their own level's topics by default.
+ * With $all (the student opted in to "All levels") and an institution that allows it, they are not confined for search and reading.
+ * Staff (reviewers/admins) are never confined.
+ */
+function viewer_level(?array $u, bool $all = false): ?string
+{
+    if (!$u || $u['role'] !== 'student' || !isset(LEVELS[$u['level'] ?? ''])) return null;
+    return ($all && cross_level_allowed($u)) ? null : $u['level'];
+}
 
 /**
  * The student's project cards: their current level first (always), then any other level where they already hold a project

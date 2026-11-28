@@ -1,3 +1,4 @@
+<?php if (!empty($otherLevel)): ?><p class="notice small">This is a <strong><?= e(level_short($t['level'])) ?></strong> topic, outside your own level. You are reading it for reference.</p><?php endif; ?>
 <article class="card">
   <div class="muted small"><?= e($t['iname']) ?> › <?= e($t['fname']) ?> › <?= e($t['dname']) ?></div>
   <h1><?= e($t['title']) ?></h1>
@@ -15,7 +16,7 @@
     <p><?= badge_file($t['file_status']) ?> <span class="muted"><?= e($t['file_name']) ?> · <?= number_format($t['file_size'] / 1048576, 1) ?> MB</span></p>
     <?php if ($t['file_status'] === 'rejected' && $t['file_review_note']): ?><p class="notice err"><?= e($t['file_review_note']) ?></p><?php endif; ?>
     <?php if ($canDownload): ?><a class="btn" href="<?= e(url('/topic/' . $t['id'] . '/download')) ?>">Download</a>
-    <?php elseif ($t['file_status'] === 'approved'): ?><p class="muted">Downloads are limited to members of <?= e($t['iname']) ?>.</p><?php endif; ?>
+    <?php elseif ($t['file_status'] === 'approved'): ?><p class="muted"><?= !empty($otherLevel) ? 'You can read this ' . e(level_short($t['level'])) . ' topic, but the full work is available only to ' . e(level_short($t['level'])) . ' students.' : 'Downloads are limited to members of ' . e($t['iname']) . '.' ?></p><?php endif; ?>
   <?php else: ?><p class="muted">No finished work has been uploaded yet.</p><?php endif; ?>
   <?php if ($owner || $reviewer): ?>
   <form method="post" action="<?= e(url('/topic/' . $t['id'] . '/upload')) ?>" enctype="multipart/form-data" class="uploader"><?= csrf_field() ?>

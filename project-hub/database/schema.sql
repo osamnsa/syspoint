@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS institutions (
   short_name VARCHAR(30) NULL,
   type ENUM('university','polytechnic','college_of_education') NOT NULL DEFAULT 'university' COMMENT 'decides which project levels students may register',
   email_domain VARCHAR(120) NULL COMMENT 'if set, only emails at this domain may register for this institution',
+  cross_level_search TINYINT(1) NOT NULL DEFAULT 1 COMMENT 'students may opt in to searching and reading topics at other levels (downloads stay level-confined)',
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

@@ -194,7 +194,15 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   ok((await ms.textContent('main')).includes('Nothing in the archive matches') && (await ms.textContent('main')).includes("Showing Master's topics"), "search is confined to Master's: the Undergraduate topic is invisible");
   await ms.goto(BASE + '/search?q=attendance&level=UG');
   ok((await ms.textContent('main')).includes('Nothing in the archive matches'), 'asking for another level in the URL does not get around it');
-  ok((await ms.request.get(BASE + '/topic/1')).status() === 404, 'opening an Undergraduate topic directly is refused (404)');
+  ok((await ms.request.get(BASE + '/api/suggest?q=online+att&levels=all').then(r => r.json())).suggestions.length === 1, 'type-ahead can include all levels when asked');
+  await ms.goto(BASE + '/search?q=attendance');
+  ok(await ms.locator('.scope-toggle').count() === 1, 'search page offers My level / All levels');
+  await ms.click('.scope-toggle a:has-text("All levels")');
+  await ms.waitForURL('**levels=all*');
+  ok(await ms.locator('.result').count() === 1 && /Undergraduate/.test(await ms.textContent('.result .lvlchip')), 'All levels: the Undergraduate topic is found, labelled with its level');
+  await ms.screenshot({ path: OUT + '/8b-search-all-levels.png', fullPage: true });
+  await ms.click('.result a.rtitle');
+  ok(/outside your own level/.test(await ms.textContent('main')) && await ms.locator('a:has-text("Download")').count() === 0 && /available only to Undergraduate students/.test(await ms.textContent('main')), 'an other-level topic can be read for reference but its full work cannot be downloaded');
   ok((await ms.request.get(BASE + '/api/suggest?q=online+att')).ok() && (await (await ms.request.get(BASE + '/api/suggest?q=online+att')).json()).suggestions.length === 0, 'type-ahead never suggests another level\'s topics');
   // ...yet he is free to write on a similar topic at his own level
   await ms.goto(BASE + '/submit');
@@ -233,6 +241,18 @@ fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 
   const cov = await ad.textContent('main');
   ok(cov.includes('Why topics were not indexed') && cov.includes('Indexed per month') && cov.includes('By department') && cov.includes('Computer Science'), 'index coverage report');
   await ad.screenshot({ path: OUT + '/1d-index-coverage.png', fullPage: true });
+
+  // ---- institution policy: switch cross-level search off ----
+  await ad.goto(BASE + '/admin/structure');
+  await ad.locator('.card:has(strong:text("University of Nigeria")) form.policy input[type=checkbox]').uncheck();
+  await ad.locator('.card:has(strong:text("University of Nigeria")) form.policy button').click(); await swal(ad);
+  await ad.waitForSelector('.swal2-toast');
+  await ms.goto(BASE + '/search?q=attendance&levels=all');
+  ok(await ms.locator('.scope-toggle').count() === 0 && (await ms.textContent('main')).includes('Nothing in the archive matches'), 'policy OFF: no "All levels" toggle, and the URL parameter is ignored');
+  ok((await ms.request.get(BASE + '/topic/1')).status() === 404, 'policy OFF: other-level topics cannot be opened');
+  await ad.locator('.card:has(strong:text("University of Nigeria")) form.policy input[type=checkbox]').check();
+  await ad.locator('.card:has(strong:text("University of Nigeria")) form.policy button').click(); await swal(ad);
+  await ad.waitForSelector('.swal2-toast');
 
   // ---- 2FA setup page, audit ----
   await a.goto(BASE + '/account/2fa'); await a.screenshot({ path: OUT + '/7-2fa.png' });

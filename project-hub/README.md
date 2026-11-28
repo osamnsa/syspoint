@@ -24,11 +24,18 @@ What a student can register depends on the institution type (set when the instit
 | Polytechnic | OND, HND |
 | College of Education | NCE |
 
-**A student chooses their level at sign-up and is confined to it.** They only see, search, get suggestions for, open and download
+**A student chooses their level at sign-up and, by default, is confined to it.** They only see, search, get suggestions for, open and download
 topics at that level, and they register their project at that level. The dashboard shows one project card. Staff (reviewers and
 admins) see every level. A student can hold only one live (pending or approved) project at a level, enforced by a unique key in the
 database so a double-click or two tabs cannot create two. A topic that is not indexed lets the student submit a new one; a pending one
 can be withdrawn.
+
+**Optional "All levels" search.** Students can opt in per search (a toggle on the results page, or a checkbox on the home search)
+to search, and read the title, abstract, level and year of, topics at every level; results from other levels are labelled with their
+level. This is for reference and literature review. It is deliberately **read-only**: the full finished work can still only be
+downloaded at the student's own level, and duplicate checks, "fresh ideas" and registration all stay within the student's level.
+An institution admin can switch the whole feature off for their institution (**Admin > Structure**), in which case students stay
+confined and the URL parameter is ignored.
 
 **Duplicates are judged within a level only.** An OND, HND and Master's student can legitimately write on a similar theme at
 different depth, so a similar topic at another level never blocks anyone. The exception is a student's *own* earlier work: if a new
@@ -86,12 +93,12 @@ departments, and promote reviewers under **Users**.
 
 ## Tests
     mysql -e "CREATE DATABASE projecthub_test CHARACTER SET utf8mb4" && mysql projecthub_test < database/schema.sql
-    DB_NAME=projecthub_test DB_USER=… DB_PASS=… php tests/run.php          # 99 logic/security/AI checks (wipes that DB!)
+    DB_NAME=projecthub_test DB_USER=… DB_PASS=… php tests/run.php          # 101 logic/security/AI checks (wipes that DB!)
     # browser test (needs Playwright): seed, start the server, run
     SECRET=$(php tests/e2e/seed.php)
     php -S 127.0.0.1:18780 tests/mock_anthropic.php &                         # stand-in for the Claude API
     ANTHROPIC_API_KEY=test-key ANTHROPIC_BASE_URL=http://127.0.0.1:18780 php -S 127.0.0.1:8099 -t public bin/dev-router.php &
-    SECRET=$SECRET node tests/e2e/e2e.cjs                                    # 56 UI/security checks
+    SECRET=$SECRET node tests/e2e/e2e.cjs                                    # 61 UI/security checks
 
 ## Not built yet (worth doing before going wide)
 The AI checks are tested against a mock of the Messages API, not yet against the live API with a real key.

@@ -1,10 +1,11 @@
 <?php /** @var array $res @var string $q @var array $f @var array $terms */ ?>
 <form class="bigsearch compact" action="<?= e(url('/search')) ?>" method="get" role="search" data-suggest="<?= e(url('/api/suggest')) ?>" data-topic="<?= e(url('/topic/')) ?>">
   <input name="q" value="<?= e($q) ?>" maxlength="200" autocomplete="off" placeholder="Search every indexed project topic" aria-label="Search project topics" role="combobox" aria-expanded="false" aria-controls="suggest-list">
+  <?php if ($allLevels): ?><input type="hidden" name="levels" value="all"><?php endif; ?>
   <button class="btn">Search</button>
   <ul id="suggest-list" class="suggest" role="listbox" hidden></ul>
 </form>
-<form class="filterbar" method="get" action="<?= e(url('/search')) ?>"><input type="hidden" name="q" value="<?= e($q) ?>">
+<form class="filterbar" method="get" action="<?= e(url('/search')) ?>"><input type="hidden" name="q" value="<?= e($q) ?>"><?php if ($allLevels): ?><input type="hidden" name="levels" value="all"><?php endif; ?>
   <label>Institution<select name="institution"><option value="">Any</option><?php foreach ($tree as $i): ?><option value="<?= (int) $i['id'] ?>" <?= ($f['institution'] ?? 0) === $i['id'] ? 'selected' : '' ?>><?= e($i['name']) ?></option><?php endforeach; ?></select></label>
   <?php if (!$confined): ?><label>Level<select name="level"><option value="">Any</option><?php foreach (LEVELS as $code => $lv): ?><option value="<?= e($code) ?>" <?= ($f['level'] ?? '') === $code ? 'selected' : '' ?>><?= e($lv['short']) ?></option><?php endforeach; ?></select></label><?php endif; ?>
   <label>Year<input name="year" type="number" min="1980" max="2100" value="<?= e((string) ($f['year'] ?? '')) ?>" class="short"></label>
@@ -13,6 +14,13 @@
   <button class="btn ghost small">Apply</button>
 </form>
 
+<?php if ($crossAvailable): $qs = $_GET; unset($qs['page']); ?>
+<p class="scope-toggle" role="group" aria-label="Which levels to search">
+  <?php $qa = $qs; unset($qa['levels']); $qb = $qs; $qb['levels'] = 'all'; ?>
+  <a href="<?= e('?' . http_build_query($qa)) ?>" class="<?= $allLevels ? '' : 'on' ?>" <?= $allLevels ? '' : 'aria-current="true"' ?>>My level (<?= e(level_short($user['level'])) ?>)</a>
+  <a href="<?= e('?' . http_build_query($qb)) ?>" class="<?= $allLevels ? 'on' : '' ?>" <?= $allLevels ? 'aria-current="true"' : '' ?>>All levels</a>
+</p>
+<?php endif; ?>
 <p class="muted small stats-line"><?php if ($confined): ?><span class="badge">Showing <?= e(level_short($confined)) ?> topics</span> <?php endif; ?>About <?= number_format((int) $res['total']) ?> result<?= $res['total'] === 1 ? '' : 's' ?> (<?= number_format($secs, 2) ?> seconds)
   <?php if ($semantic): ?><span class="badge b-file" title="Also matched topics that use different words for the same idea">🤖 meaning-aware</span><?php endif; ?></p>
 
@@ -21,7 +29,7 @@
   <div class="crumb"><?= e($t['iname']) ?> › <?= e($t['fname']) ?> › <?= e($t['dname']) ?></div>
   <a class="rtitle" href="<?= e(url('/topic/' . $t['id'])) ?>"><?= highlight($t['title'], $terms) ?></a>
   <?php if ($t['abstract']): ?><p class="snip"><?= highlight(snippet($t['abstract'], $terms), $terms) ?></p><?php endif; ?>
-  <div class="meta muted small"><?= e($t['author']) ?><?= $t['year'] ? ' · ' . (int) $t['year'] : '' ?> · <?= e(level_short($t['level'])) ?>
+  <div class="meta muted small"><?= e($t['author']) ?><?= $t['year'] ? ' · ' . (int) $t['year'] : '' ?> · <span class="lvlchip<?= ($user && $user['level'] === $t['level']) ? '' : ' other' ?>"><?= e(level_short($t['level'])) ?></span>
     <?= badge($t['work_status']) ?><?php if ($t['file_status'] === 'approved'): ?> <span class="badge b-file">📎 Full work</span><?php endif; ?></div>
 </article>
 <?php endforeach; ?>
